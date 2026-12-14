@@ -40,6 +40,7 @@ import fr.doubledammit.bulle.core.Zone
 import fr.doubledammit.bulle.core.Expression
 import android.graphics.Bitmap
 import android.graphics.RectF
+import fr.doubledammit.bulle.ui.LockScreenActivity
 import fr.doubledammit.bulle.ui.MainActivity
 import fr.doubledammit.bulle.ui.MenuActions
 import fr.doubledammit.bulle.ui.Panels
@@ -436,7 +437,41 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
 
     // ---------------------------------------------------- Session.Ui
 
-    override fun onMode(mode: BubbleMode, heavy: Boolean, error: Boolean) = controller.setSessionMode(mode, heavy, error)
+    override fun onMode(mode: BubbleMode, heavy: Boolean, error: Boolean) {
+        controller.setSessionMode(mode, heavy, error)
+        // Appelée téléphone verrouillé ou écran éteint : elle apparaît en grand sur l'écran.
+        if (mode == BubbleMode.LISTENING && session.settings.lockScreenWake && !BubbleMirror.isShowing &&
+            LockScreenActivity.isLockedOrOff(this)
+        ) {
+            showOnLockScreen()
+        }
+    }
+
+    /**
+     * Ouvre la grande bulle par-dessus le verrouillage. Lancement direct (permis grâce à
+     * « Afficher par-dessus d'autres applis ») et, en secours, notification plein écran
+     * (Android 14+ : autorisation « Notifications plein écran » à accorder dans les paramètres).
+     */
+    private fun showOnLockScreen() {
+        runCatching { startActivity(LockScreenActivity.intent(this)) }
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_WAKE, "Bulle sur l'écran verrouillé", NotificationManager.IMPORTANCE_HIGH),
+        )
+        val full = PendingIntent.getActivity(
+            this, 2, LockScreenActivity.intent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = Notification.Builder(this, CHANNEL_WAKE)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Bulle t'écoute")
+            .setCategory(Notification.CATEGORY_CALL)
+            .setFullScreenIntent(full, true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(15_000)
+            .build()
+        runCatching { nm.notify(WAKE_NOTIFICATION_ID, n) }
+        handler.postDelayed({ nm.cancel(WAKE_NOTIFICATION_ID) }, 15_000)
+    }
 
     override fun onAudioLevel(level: Double) = controller.setAudioLevel(level)
 
@@ -498,6 +533,13 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         rect?.let { controller.visit(Box(it.left.toInt(), it.top.toInt(), it.width().toInt(), it.height().toInt())) }
     }
 
+    override fun onOpenUrl(url: String) {
+        hidePanel()
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     override fun onLaunchApp(name: String): String? {
         hidePanel()
         return AppLauncher(this).launch(name)
@@ -513,6 +555,8 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         const val EXTRA_RESULT_DATA = "resultData"
         const val EXTRA_IMAGE_PATH = "imagePath"
         private const val CHANNEL = "bulle"
+        private const val CHANNEL_WAKE = "bulle_reveil"
+        private const val WAKE_NOTIFICATION_ID = 7
         private const val NOTIFICATION_ID = 42
         private const val OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 

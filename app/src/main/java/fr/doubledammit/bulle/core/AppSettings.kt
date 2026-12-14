@@ -32,6 +32,8 @@ data class AppSettings(
     val personalityCustom: String = "",
     /** Garder le partage d'écran ouvert après la première capture (accord Android demandé une seule fois). */
     val keepScreenShare: Boolean = true,
+    /** Dire « Bulle » téléphone verrouillé / écran éteint : l'écran s'allume et elle apparaît en grand. */
+    val lockScreenWake: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
@@ -67,6 +69,8 @@ data class ApiKeys(
     val gemini: String = "",
     val anthropic: String = "",
     val melious: String = "",
+    /** Jeton GitHub optionnel (droits « Issues » du dépôt uniquement) pour « Améliore-toi ». */
+    val github: String = "",
 ) {
     fun forMain(p: MainProvider) = when (p) {
         MainProvider.OPENAI -> openAi
@@ -109,6 +113,7 @@ class SettingsStore(context: Context) {
             personality = Personality.of(prefs.getString("personality", null)),
             personalityCustom = prefs.getString("personalityCustom", "").orEmpty(),
             keepScreenShare = prefs.getBoolean("keepScreenShare", d.keepScreenShare),
+            lockScreenWake = prefs.getBoolean("lockScreenWake", d.lockScreenWake),
         )
     }
 
@@ -134,15 +139,17 @@ class SettingsStore(context: Context) {
             .putString("personality", s.personality.name)
             .putString("personalityCustom", s.personalityCustom)
             .putBoolean("keepScreenShare", s.keepScreenShare)
+            .putBoolean("lockScreenWake", s.lockScreenWake)
             .apply()
     }
 
-    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"), keys.get("melious"))
+    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"), keys.get("melious"), keys.get("github"))
 
     fun saveKeys(k: ApiKeys) {
         keys.put("openai", k.openAi.trim())
         keys.put("gemini", k.gemini.trim())
         keys.put("anthropic", k.anthropic.trim())
         keys.put("melious", k.melious.trim())
+        keys.put("github", k.github.trim())
     }
 }

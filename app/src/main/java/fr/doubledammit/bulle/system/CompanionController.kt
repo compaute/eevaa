@@ -489,6 +489,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
             gazeY = gazeY,
             peeking = peeking,
         )
+        BubbleMirror.publish(view.visuals)
     }
 
     private fun moveTo(x: Double, y: Double, w: Int, h: Int) {
