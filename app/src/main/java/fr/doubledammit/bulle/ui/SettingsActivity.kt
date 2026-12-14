@@ -153,6 +153,8 @@ class SettingsActivity : Activity() {
         col.addView(teasingEyes)
         col.addView(discreet)
         col.addView(Ui.text(this, "À la voix aussi : « calme-toi », « mode discret », « reviens à la normale », « lâche-toi ».", 12f, Palette.TEXT_DIM))
+        val showIds = switch("Afficher les numéros des animations actives sous la bulle (vérification des 50 animations)", s.showAnimationIds)
+        col.addView(showIds)
 
         col.addView(Ui.title(this, "Voix naturelle (IA)"))
         val natural = switch("Voix naturelle Gemini (plus humaine, intonation selon l'émotion ; utilise la clé Gemini, en ligne)", s.naturalVoice)
@@ -331,7 +333,7 @@ class SettingsActivity : Activity() {
                         ?: Intensity.STANDARD,
                     teasingEyes = teasingEyes.isChecked,
                     discreet = discreet.isChecked,
-                    showAnimationIds = s.showAnimationIds,
+                    showAnimationIds = showIds.isChecked,
                     androidVoiceFallback = androidFallback.isChecked,
                 ),
             )

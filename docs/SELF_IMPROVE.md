@@ -51,3 +51,18 @@ En cas de refus, rien n'est poussé et la raison est écrite sur l'Issue.
   envois directs sur `main` seront alors refusés pour tout le monde, y compris Claude dans le chat.
 - Jeton pour l'appli : jeton « fine-grained » limité au dépôt `compaute/eevaa`, permission
   **Issues : Read and write** uniquement.
+
+## Repli rapide en cas de régression
+- **Animation gênante tout de suite, sans rien recompiler** : « calme-toi » ou « mode discret » (voix),
+  menu rapide « Animation : … » / « Mode discret », ou Paramètres > Animation et expressivité.
+- **Revenir au code précédent** (après une fusion qui pose problème) — à lancer par le propriétaire :
+  ```bash
+  git checkout main && git pull
+  git log --oneline -5                 # repérer le commit fusionné fautif
+  git revert --no-edit <commit>        # (ajouter -m 1 si c'est un commit de fusion)
+  git push origin main                 # la CI publie une nouvelle release avec l'ancien code
+  ```
+  Android refuse d'installer une version plus ancienne : le repli passe toujours par une
+  **nouvelle** release qui contient l'ancien code.
+- Les branches `self-improve/*` ne sont jamais fusionnées automatiquement : fermer la PR suffit à
+  abandonner une amélioration.

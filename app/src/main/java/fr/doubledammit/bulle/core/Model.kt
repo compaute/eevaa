@@ -40,6 +40,9 @@ sealed interface Posture {
 
     /** Au centre de l'écran, immobile. */
     data object Center : Posture
+
+    /** Plein écran : cadre de pixels autour de l'écran, la bulle au centre en haut, face à toi. */
+    data object FullScreen : Posture
 }
 
 /** Ton / humeur exprimés par le tas (yeux, rebond, affaissement…). */
@@ -91,6 +94,10 @@ data class Visuals(
     val gazeLock: Boolean = false,
     /** Intensité d'animation (voir [Liveliness.factor]) : 0,3 discret … 1,45 hyper-vivant. */
     val liveliness: Double = 1.0,
+    /** Statique dans un coin : ancrage ferme, zéro dérive, respiration contenue (#17). */
+    val anchored: Boolean = false,
+    /** Curiosité près d'un bord : mini-renflement de ce côté (-1 gauche, 1 droite, 0 aucun) (#27). */
+    val lean: Double = 0.0,
 )
 
 /** Rectangle (px écran, ou fraction 0..1 de l'image analysée). */

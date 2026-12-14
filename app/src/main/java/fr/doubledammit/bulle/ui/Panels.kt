@@ -41,6 +41,9 @@ class MenuActions(
     val liveliness: Liveliness,
     val onCycleIntensity: () -> Unit,
     val onToggleDiscreet: () -> Unit,
+    /** Plein écran (bulle flottante seulement). */
+    val onFullScreen: (() -> Unit)? = null,
+    val fullScreen: Boolean = false,
     val onSquash: () -> Unit,
     val onHide: () -> Unit,
     val onQuit: () -> Unit,
@@ -145,6 +148,7 @@ object Panels {
         )
         item("Capture d'écran et analyse", Palette.NEON_GREEN, a.onCaptureScreen)
         item("Importer une image", Palette.NEON_GREEN, a.onPickImage)
+        a.onFullScreen?.let { item(if (a.fullScreen) "Quitter le plein écran" else "Plein écran", Palette.NEON_GREEN, it) }
         item("Replier sur le bord", action = a.onDock)
         item("S'écraser en haut", action = a.onSquash)
         item("Masquer 5 minutes", action = a.onHide)

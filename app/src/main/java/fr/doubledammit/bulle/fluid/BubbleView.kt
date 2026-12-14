@@ -6,6 +6,7 @@ import android.view.Choreographer
 import android.view.View
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Visuals
+import fr.doubledammit.bulle.system.EdgeLife
 import kotlin.math.min
 
 /**
@@ -27,6 +28,29 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
 
     /** Tête qui dépasse du bord (gauche = true) : le tas est centré près du bord de la vue. */
     var peekLeft: Boolean? = null
+
+    /** Vie du bord (réveil, frisson, bouderie, notification…) pour l'ondulation de repli. */
+    var edge: EdgeLife? = null
+
+    /** Numéros des animations actives à afficher (vérification), null = rien. */
+    var animationIds: List<Int>? = null
+
+    private val idsPaint = android.graphics.Paint().apply {
+        color = fr.doubledammit.bulle.core.Palette.NEON_GREEN
+        textSize = 9f * resources.displayMetrics.scaledDensity
+        isAntiAlias = true
+    }
+
+    /** Fermeture (#50) : 0..1 pendant l'animation, null sinon. */
+    private var collapseT: Double? = null
+    private var onCollapsed: (() -> Unit)? = null
+
+    /** La masse s'écrase en un trait net puis s'éteint en un point, puis `done`. */
+    fun collapse(done: () -> Unit) {
+        onCollapsed = done
+        collapseT = 0.0
+        if (!running) done()
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -70,7 +94,18 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
         lastFrameNanos = frameTimeNanos
         pendingDt += dt
         // Cadence réduite : on n'anime et ne redessine qu'une image sur plusieurs (le temps est cumulé).
-        if (pendingDt >= 1.0 / targetFps - 0.002 || dt == 0.0) {
+        collapseT?.let { c ->
+            val next = c + dt / COLLAPSE_S
+            if (next >= 1.0) {
+                collapseT = null
+                val cb = onCollapsed
+                onCollapsed = null
+                cb?.invoke()
+                return
+            }
+            collapseT = next
+        }
+        if (pendingDt >= 1.0 / targetFps - 0.002 || dt == 0.0 || collapseT != null) {
             swarm.bandHalfWidth = width / 2.0
             swarm.update(min(pendingDt, 0.1), visuals)
             pendingDt = 0.0
@@ -84,8 +119,17 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
         if (dock != null) {
             renderer.drawDockRipple(
                 canvas, width.toFloat(), height.toFloat(), dock, swarm.time,
-                swarm.cell.toFloat() * 1.1f, visuals.heat >= 0.99,
+                swarm.cell.toFloat() * 1.1f, visuals.heat >= 0.99, edge,
             )
+            return
+        }
+        collapseT?.let { c ->
+            val (sx, sy, alpha) = collapseScale(c)
+            canvas.save()
+            canvas.scale(sx.toFloat(), sy.toFloat(), width / 2f, height / 2f)
+            this.alpha = alpha.toFloat()
+            renderer.drawSwarm(canvas, swarm, width / 2f, height / 2f, width / 2f, height / 2f)
+            canvas.restore()
             return
         }
         val peek = peekLeft
@@ -96,5 +140,12 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
             return
         }
         renderer.drawSwarm(canvas, swarm, width / 2f, height / 2f, width / 2f, height / 2f)
+        animationIds?.let { ids ->
+            if (ids.isNotEmpty()) canvas.drawText(ids.joinToString(" "), 4f, height - 4f, idsPaint)
+        }
+    }
+
+    private companion object {
+        const val COLLAPSE_S = 0.6
     }
 }

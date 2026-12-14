@@ -67,6 +67,42 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
    place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
 
+## Campagne V1.1 + V1.2 (50 animations, fiabilité, expressivité)
+Suivi détaillé : `docs/CAMPAGNE_V12.md`. Catalogue : `fluid/AnimationCatalog.kt` (enum `Anim`, numéros de
+la spec, mode, emplacement dans le code) et `AnimationDirector` (quelles animations jouent pour un état ;
+test : les 50 sont atteignables). Paramètre « Afficher les numéros des animations actives » pour
+vérifier sur le téléphone.
+
+### Lot A — routeur local et ton
+- Commandes locales instantanées (sans IA) : postures, coins, promenade, bord, **plein écran**,
+  **mode discret**, **calme-toi**, **lâche-toi**, **reviens à la normale**, **arrête de me taquiner**.
+- Ton unifié : `Expression` (NEUTRAL, CURIOUS, HAPPY=ENTHUSIASTIC, FOCUSED=TECHNICAL_FOCUS,
+  UNSURE=PERPLEXE_TRISTE, TEASING=RANJOUER_TAQUIN, INTENT=GAZE_LOCK, ALERT=ALERT_ERROR) ; la ligne
+  `TON:` accepte les mots français et les noms du protocole.
+- Réglages `Liveliness` : intensité Calme / Standard / Hyper-vivant, regards taquins, mode discret
+  (paramètres, menu rapide, voix).
+
+### Lot B — énergie, toucher, vision
+- `PowerProfile` : 60 i/s en interaction / réflexion / scan / transitions, 24 i/s et particules
+  allégées sur le bord, en posture statique, au repos prolongé ou en mode discret, 10 i/s en sommeil
+  profond sur le bord ; plus aucune image écran éteint (`SCREEN_OFF`), le mot « Bulle » reste écouté.
+- Pass-through tactile : la fenêtre visible ne capte plus rien ; une fenêtre transparente limitée
+  au noyau (`touchBox`) reçoit les gestes, le reste passe aux applis du dessous.
+- Vision : onde radar pendant l'analyse, onde d'échec rouge si capture / analyse échoue, repli
+  honnête vers le tas quand aucune zone n'est connue (voir « Limites Android »).
+
+### Lot C — 50 animations
+- Bulle : orbite de pixels (#2), traînée de promenade (#15), impulsions carrées vert/orange de la
+  délégation (#14), ancrage dans un coin (#17), reflet néon de la nappe (#18), vibration d'alerte (#20).
+- Bord caché (`system/EdgeLife`) : coup d'œil en douce et regard de coin (#23, #24), réveil au
+  toucher (#25), voix perçue (#26), curiosité le long d'un bord (#27), clignement de surveillance
+  (#28), frisson d'impatience (#29), bouderie (#30), aspiration (#31), extraction (#32),
+  notification orange (#33), liseré rouge (#34), sommeil profond (#35).
+- Plein écran (`fluid/FullScreenFx`, `FullScreenView`, posture `FullScreen`) : ouverture en essaim
+  (#36), cadre d'écoute (#40), champ de réflexion (#41), focus central et lecture des yeux (#42),
+  ambiance selon le ton (#43), mise en avant du code (#44), rétractions coin / bord (#46, #47),
+  onde d'alerte (#48), mode lecture calme (#49), fermeture en trait puis point (#50).
+
 ## Regard expressif (yeux qui jouent avec le texte)
 Expressions ajoutées : `TEASING` (taquine) et `INTENT` (« je te regarde »), dans `core/Model.kt`.
 - **« Je te regarde » / regard verrouillé** (`FluidSwarm.lock`, 0..1 lissé) : à l'écoute, quand
@@ -199,6 +235,9 @@ boutons dans « Dernière réponse »).
 - Capture à la voix (« Bulle, analyse l'écran ») : réponse dite sans fenêtre de texte ;
   2e capture sans fenêtre « Partager votre écran » (partage gardé ouvert) ; avec le service
   d'accessibilité activé, plus aucune fenêtre du tout.
+- Campagne V1.2 : activer « Afficher les numéros des animations actives » et parcourir
+  `docs/CAMPAGNE_V12.md` (scénario de test par animation) ; « plein écran », « mode discret »,
+  « calme-toi » ; vérifier que les zones vides autour de la bulle laissent passer les touchers.
 - Regard : poser une question directe (« tu préfères quoi ? ») → elle te fixe (contour vert qui
   pulse, petits ajustements) ; la taquiner (« t'es pas cap de… ») → regard en biais, œil plissé,
   petits sursauts orange ; phrase « je ne sais pas » au milieu d'une réponse → yeux perplexes à

@@ -100,6 +100,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         super.onResume()
         session.reload()
         controller.setLiveliness(session.settings.liveliness)
+        controller.showAnimationIds = session.settings.showAnimationIds
         controller.wanderingEnabled = session.settings.wanderingEnabled
         controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
         refreshOverlayState()
@@ -558,6 +559,10 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     }
 
     override fun onLiveliness(liveliness: Liveliness) = controller.setLiveliness(liveliness)
+
+    override fun onAmbientLevel(level: Double) = controller.setAmbientLevel(level)
+
+    override fun onIgnored() = controller.onIgnored()
 
     override fun onOpenUrl(url: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

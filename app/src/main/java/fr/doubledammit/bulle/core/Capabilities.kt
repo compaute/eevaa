@@ -17,6 +17,7 @@ object Capabilities {
         Capability("Analyser une image de la galerie", "« analyse une image » puis choisis-la"),
         Capability("Ouvrir des applis", "« ouvre YouTube », « lance Spotify »"),
         Capability("Se placer à l'écran", "« reste en haut à gauche », « range-toi en haut », « écrase-toi en haut », « reviens au centre », « ne bouge plus »"),
+        Capability("Passer en plein écran", "« plein écran », « mets-toi en grand » ; « quitte le plein écran » pour revenir"),
         Capability("Se cacher sur un bord", "« cache-toi à gauche / à droite » ; appelée, seule sa tête sort du bord"),
         Capability("Se promener sur l'écran", "« promène-toi » ; elle part aussi seule après un moment sans interaction"),
         Capability("Confier le code et les analyses complexes à Claude", "demande du code ou un débogage, ou le bouton « Envoyer à Claude »"),

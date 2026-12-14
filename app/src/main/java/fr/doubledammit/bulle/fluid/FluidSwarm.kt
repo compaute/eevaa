@@ -229,6 +229,7 @@ class FluidSwarm(
         updateParams(dt, v)
         updateIntro(dt)
         updateBlobs(dt)
+        updateOrbiters(radius * scale * (1 + life.breath))
         spawn(dt, v)
         updatePixels(dt)
         updateEyes(dt, v)
@@ -251,7 +252,8 @@ class FluidSwarm(
         // Entrée progressive (≈ 0,3 s), sortie plus douce (≈ 0,6 s).
         lock += ((if (lockWanted) 1.0 else 0.0) - lock) * (1 - exp(-dt * if (lockWanted) 7.0 else 3.5))
         updateTease(dt)
-        life.vivacity = live
+        // Ancrée dans un coin : respiration contenue.
+        life.vivacity = live * (1 - 0.5 * anchor)
         life.update(dt, calm, lock)
         eyeOpen = min(life.openLeft, life.openRight)
         // Clin d'œil quand la tête dépasse du bord (« coucou »).
@@ -386,6 +388,17 @@ class FluidSwarm(
      * Effets de l'expression : rebond (enthousiaste), affaissement et lenteur
      * (perplexe), inclinaison (curieux, écoute), calme structuré (concentré).
      */
+    /** Orbite de pixels (#2) : positions (x, y) des petits pixels verts qui tournent autour du noyau. */
+    val orbiters = DoubleArray(MAX_ORBITERS * 2)
+    var orbiterCount = 0
+        private set
+
+    /** Ancrage (statique dans un coin) lissé 0..1. */
+    private var anchor = 0.0
+    private var leanSmooth = 0.0
+    private var trailTimer = 0.0
+    private var pulseTimer = 0.0
+
     /** Budget de particules 0..1 (économie d'énergie au repos / sur le bord). */
     var particleBudget = 1.0
 
@@ -411,7 +424,10 @@ class FluidSwarm(
 
         val rad = radius * scale
         // Taquine : la masse penche un peu du côté de son regard en biais.
-        val lean = if (expression == Expression.TEASING) teaseDir * rad * 0.07 * teasePhase else 0.0
+        anchor += ((if (v.anchored) 1.0 else 0.0) - anchor) * k
+        leanSmooth += (v.lean.coerceIn(-1.0, 1.0) - leanSmooth) * (1 - exp(-dt * 3))
+        // Taquine : la masse penche du côté de son regard en biais ; près d'un bord : mini-renflement vers lui.
+        val lean = (if (expression == Expression.TEASING) teaseDir * rad * 0.07 * teasePhase else 0.0) + leanSmooth * rad * 0.14
         jolt *= exp(-dt * 14)
         offsetX = tilt * rad * 0.16 * sin(time * 1.6) + lean
         offsetY = -bounce * abs(sin(time * 6.5)) * rad * 0.18 + sag * rad * 0.16 - jolt
@@ -443,6 +459,43 @@ class FluidSwarm(
         } else {
             teasePhase = 0
             teaseTimer = 1.0 + rng.nextDouble() * 0.6
+        }
+    }
+
+    /** Petits pixels verts qui gravitent autour du noyau sans s'éloigner (#2). */
+    private fun updateOrbiters(rad: Double) {
+        if (squash > 0.5 || scale < 0.7 || introT != null) {
+            orbiterCount = 0
+            return
+        }
+        val n = (2 + 2 * live * particleBudget).toInt().coerceIn(1, MAX_ORBITERS)
+        orbiterCount = n
+        for (i in 0 until n) {
+            val a = time * 0.9 * (1 + i * 0.17) + i * PI2 / n
+            val r = rad * (1.12 + 0.08 * sin(time * 1.3 + i)) * (1 - 0.15 * anchor)
+            orbiters[i * 2] = cos(a) * r + offsetX
+            orbiters[i * 2 + 1] = sin(a) * r * 0.85 + offsetY
+        }
+    }
+
+    /** Impulsion carrée : pixels partant du noyau sur un carré, net et structuré. */
+    private fun squarePulse(rad: Double, tone: PixelTone) {
+        val n = 12
+        for (i in 0 until n) {
+            val u = i.toDouble() / n * 4
+            val side = u.toInt()
+            val f = u - side
+            val (dx, dy) = when (side) {
+                0 -> (f * 2 - 1) to -1.0
+                1 -> 1.0 to (f * 2 - 1)
+                2 -> (1 - f * 2) to 1.0
+                else -> -1.0 to (1 - f * 2)
+            }
+            pixels += SwarmPixel(
+                dx * rad * 0.5 + offsetX, dy * rad * 0.5 + offsetY,
+                dx * radius * 1.4, dy * radius * 1.4,
+                life = 0.5, tone = tone,
+            )
         }
     }
 
@@ -516,7 +569,7 @@ class FluidSwarm(
             var tx = 0.0
             var ty = 0.0
             if (i > 0) {
-                val wobble = agitation * live * (sin(time * 2.3 * b.speed + b.phase) + 0.6 * sin(time * 5.1 + b.phase * 2))
+                val wobble = agitation * live * (1 - 0.7 * anchor) * (sin(time * 2.3 * b.speed + b.phase) + 0.6 * sin(time * 5.1 + b.phase * 2))
                 val reach = 1 + b.reachAmp * sin(time * 0.9 * b.speed + b.phase * 1.7)
                 val dist = b.anchorDist * (1 - 0.35 * vortex) * (1 + wobble) * reach * rad
                 val a = b.anchorAngle + angle * b.speed * (1 + vortex) + 0.4 * sin(time * 0.7 * b.speed + b.phase)
@@ -564,7 +617,34 @@ class FluidSwarm(
         if (introT != null || squash > 0.5) return
         val rad = radius * scale
 
+        // Promenade : traînée de pixels qui s'estompe derrière elle (#15).
+        val speed = sqrt(v.motionX * v.motionX + v.motionY * v.motionY)
+        if (speed > radius * 1.2) {
+            trailTimer -= dt
+            if (trailTimer <= 0) {
+                trailTimer = 0.05 / particleBudget.coerceIn(0.3, 1.0)
+                pixels += SwarmPixel(
+                    -v.motionX / speed * rad * 0.9 + (rng.nextDouble() - 0.5) * rad * 0.4,
+                    -v.motionY / speed * rad * 0.9 + (rng.nextDouble() - 0.5) * rad * 0.4,
+                    0.0, 0.0,
+                    life = 0.45,
+                    tone = if (rng.nextDouble() < 0.7) PixelTone.ENERGY else PixelTone.HALO,
+                )
+            }
+        }
+
+        // Délégation à Claude / tâche lourde : impulsions carrées nettes vert / orange (#14).
+        if (v.mode == BubbleMode.THINKING && v.heat > 0.6 || expression == Expression.FOCUSED && v.mode == BubbleMode.SPEAKING) {
+            pulseTimer -= dt
+            if (pulseTimer <= 0) {
+                pulseTimer = 0.6
+                squarePulse(rad, if (((time / 0.6).toInt()) % 2 == 0) PixelTone.ENERGY else PixelTone.ORANGE)
+            }
+        }
+
         // Micro-ondulations : quelques pixels frémissent au bord de la masse en permanence.
+        // Ancrée : plus aucune dérive.
+        if (anchor > 0.8) return
         if (scale > 0.7) {
             // Économie d'énergie : le rythme des frémissements suit le budget de particules.
             repeat(life.shimmerCount(dt * particleBudget, calm)) {
@@ -748,6 +828,7 @@ class FluidSwarm(
     companion object {
         const val INTRO_DURATION = 1.9
         private const val PI2 = Math.PI * 2
+        const val MAX_ORBITERS = 6
 
         fun hash(i: Int, j: Int, k: Int): Double {
             var h = (i * 374761393L + j * 668265263L + k * 2147483647L) and 0x7fffffffL

@@ -79,6 +79,14 @@ object CommandParser {
     private val verb = "\\b(reste|restes|mets|place|va|vas|bouge|deplace|range|ranges|monte|descends|pose|file|statique|fixe|immobile|ancre|coin)\\b"
 
     private fun posture(t: String): Command.SetPosture? {
+        if (has(t, "\\b(quitte|sors du|arrete|ferme) (le )?plein ecran\\b|\\b(reviens|redeviens|repasse) en petit\\b|\\brapetisse\\b")) {
+            return Command.SetPosture(Posture.Free, "Je reprends ma petite taille.")
+        }
+        if (has(t, "\\bplein ecran\\b|\\b(mets toi|passe|affiche toi) en grand\\b|\\bagrandis toi\\b") &&
+            !has(t, "\\b(capture|analyse|scanne|scan|regarde|lis)\\b")
+        ) {
+            return Command.SetPosture(Posture.FullScreen, "Je passe en plein écran.")
+        }
         if (has(t, "\\b(ecrase|aplatis|etale|colle)s?\\b") && (has(t, "\\bhaut\\b") || has(t, "\\b(ecrase|aplatis)s? toi$"))) {
             return Command.SetPosture(Posture.SquashedTop, "Je m'écrase en haut.")
         }

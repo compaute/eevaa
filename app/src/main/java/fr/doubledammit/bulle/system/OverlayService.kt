@@ -36,6 +36,10 @@ import fr.doubledammit.bulle.core.Palette
 import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
+import fr.doubledammit.bulle.ai.Segment
+import fr.doubledammit.bulle.ai.MessageParser
+import fr.doubledammit.bulle.fluid.ScanStage
+import fr.doubledammit.bulle.fluid.FullScreenView
 import fr.doubledammit.bulle.core.Zone
 import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Liveliness
@@ -70,6 +74,9 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
 
     private var panel: View? = null
     private var panelIsReply = false
+
+    /** Calque plein écran (cadre de pixels, flux, ambiance), null hors plein écran. */
+    private var fullView: FullScreenView? = null
     private var scanView: ScanCornersView? = null
     private var closeView: TextView? = null
     private var pendingQuestion = ""
@@ -154,6 +161,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         showCloseTarget(false, false)
         runCatching { wm.removeView(bubble) }
         runCatching { wm.removeView(touchView) }
+        fullView?.let { removeFullView(it) }
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }
@@ -165,6 +173,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
 
     private fun applySettings() {
         controller.setLiveliness(session.settings.liveliness)
+        controller.showAnimationIds = session.settings.showAnimationIds
         controller.wanderingEnabled = session.settings.wanderingEnabled
         controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
     }
@@ -282,7 +291,42 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
 
     override fun onLongPress() = showMenu()
 
-    override fun onCloseRequested() = stopSelf()
+    override fun onCloseRequested() = closeWithAnimation()
+
+    /** Fermeture : la bulle s'écrase en un trait et s'éteint (#50), puis le service s'arrête. */
+    private fun closeWithAnimation() {
+        hidePanel()
+        controller.collapse { stopSelf() }
+    }
+
+    /** Ouverture / fermeture du calque plein écran (#36, #46, #47). */
+    override fun onFullScreen(active: Boolean, x: Int, y: Int, toEdge: Boolean) {
+        if (active) {
+            fullView?.let { removeFullView(it) }
+            val v = FullScreenView(this)
+            val p = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, OVERLAY_TYPE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            )
+            wm.addView(v, p)
+            fullView = v
+            v.openFrom(x.toFloat(), y.toFloat())
+            controller.fullScreenSink = { vis -> v.visuals = vis; v.replyShown = controller.replyShown }
+        } else {
+            val v = fullView ?: return
+            controller.fullScreenSink = null
+            // Vers le bord caché : le point d'arrivée est collé à la tranche.
+            val tx = if (toEdge) (if (x < screenWidth / 2) 0f else screenWidth.toFloat()) else x.toFloat()
+            v.closeTo(tx, y.toFloat()) { removeFullView(v) }
+        }
+    }
+
+    private fun removeFullView(v: FullScreenView) {
+        runCatching { wm.removeView(v) }
+        if (fullView === v) fullView = null
+    }
 
     // --------------------------------------------------------- Panneaux
 
@@ -309,12 +353,28 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         wm.addView(container, p)
         panel = container
         panelIsReply = isReply
+        controller.replyShown = isReply
+        if (isReply) container.post { highlightCodeIfAny(container) }
+    }
+
+    /** Plein écran : met en avant le panneau de réponse s'il contient du code (#44). */
+    private fun highlightCodeIfAny(container: View) {
+        val fv = fullView ?: return
+        if (!controller.codeShown) {
+            fv.highlight = null
+            return
+        }
+        val loc = IntArray(2)
+        container.getLocationOnScreen(loc)
+        fv.highlight = RectF(loc[0].toFloat(), loc[1].toFloat(), (loc[0] + container.width).toFloat(), (loc[1] + container.height).toFloat())
     }
 
     private fun hidePanel() {
         panel?.let { runCatching { wm.removeView(it) } }
         panel = null
         panelIsReply = false
+        controller.replyShown = false
+        fullView?.highlight = null
     }
 
     private val panelMaxHeight get() = (screenHeight * 0.55).toInt()
@@ -370,7 +430,12 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                         setBubbleVisibility(View.GONE)
                         handler.postDelayed({ setBubbleVisibility(View.VISIBLE) }, 5 * 60_000L)
                     },
-                    onQuit = { stopSelf() },
+                    onQuit = { closeWithAnimation() },
+                    onFullScreen = {
+                        hidePanel()
+                        controller.applyPosture(if (controller.posture == Posture.FullScreen) Posture.Free else Posture.FullScreen)
+                    },
+                    fullScreen = controller.posture == Posture.FullScreen,
                 ),
             ),
             focusable = false, isReply = false,
@@ -392,6 +457,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     }
 
     private fun showReply(r: Reply) {
+        controller.codeShown = MessageParser.parse(r.display).any { it is Segment.Code }
         showPanel(
             Panels.reply(
                 this, r, session.keys.hasClaude, panelMaxHeight,
@@ -446,6 +512,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         wm.addView(v, p)
         scanView = v
         controller.scanning = true
+        controller.scanStage = ScanStage.SCANNING
     }
 
     private fun removeScanWindow(v: ScanCornersView) {
@@ -453,6 +520,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         if (scanView === v) {
             scanView = null
             controller.scanning = false
+            controller.scanStage = ScanStage.NONE
         }
     }
 
@@ -582,10 +650,17 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     override fun onScanFailed() {
         if (scanView == null) showScanWindow(true)
         val v = scanView ?: return
+        controller.scanStage = ScanStage.FAILED
+        fullView?.fx?.alarm()
         v.fail { removeScanWindow(v) }
     }
 
+    override fun onAmbientLevel(level: Double) = controller.setAmbientLevel(level)
+
+    override fun onIgnored() = controller.onIgnored()
+
     override fun onFocusZone(zone: Zone?) {
+        controller.scanStage = ScanStage.CONVERGING
         val v = scanView ?: return
         // La capture couvre tout l'écran : fractions de l'image → px écran (estimation de l'IA).
         val rect = zone?.let {

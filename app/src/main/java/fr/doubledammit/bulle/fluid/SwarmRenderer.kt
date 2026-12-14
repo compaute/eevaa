@@ -5,6 +5,7 @@ import android.graphics.Paint
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Palette
+import fr.doubledammit.bulle.system.EdgeLife
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -61,6 +62,15 @@ class SwarmRenderer {
             fluidPaint.color = color(tone, swarm)
             canvas.drawPoints(buffer, 0, pts.size, fluidPaint)
         }
+        // Nappe écrasée en haut : reflet vert néon net sur toute la crête (#18).
+        if (swarm.squash > 0.8) drawBandHighlight(canvas, frame, cell)
+        // Orbite de pixels verts autour du noyau (#2).
+        freePaint.color = Palette.withAlpha(Palette.NEON_GREEN, 0.85)
+        for (i in 0 until swarm.orbiterCount) {
+            val x = ((swarm.orbiters[i * 2] / swarm.cell).roundToInt() * swarm.cell).toFloat()
+            val y = ((swarm.orbiters[i * 2 + 1] / swarm.cell).roundToInt() * swarm.cell).toFloat()
+            canvas.drawRect(x - cell * 0.4f, y - cell * 0.4f, x + cell * 0.4f, y + cell * 0.4f, freePaint)
+        }
         if (swarm.eyesVisible) drawEyes(canvas, swarm)
         for (p in swarm.pixels) {
             freePaint.color = Palette.withAlpha(color(p.tone, swarm), p.alpha)
@@ -70,6 +80,29 @@ class SwarmRenderer {
             canvas.drawRect(x - s, y - s, x + s, y + s, freePaint)
         }
         canvas.restore()
+    }
+
+    /** Pixel le plus haut de chaque colonne de la nappe, en vert néon. */
+    private fun drawBandHighlight(canvas: Canvas, frame: SwarmFrame, cell: Float) {
+        val top = HashMap<Int, Float>()
+        for (tone in PixelTone.entries) {
+            if (tone == PixelTone.HALO) continue
+            val pts = frame.pointsOf(tone)
+            var i = 0
+            while (i + 1 < pts.size) {
+                val col = (pts[i] / cell).roundToInt()
+                val y = pts[i + 1]
+                val cur = top[col]
+                if (cur == null || y < cur) top[col] = y
+                i += 2
+            }
+        }
+        freePaint.color = Palette.withAlpha(Palette.NEON_GREEN, 0.95)
+        val h = cell / 2
+        for ((col, y) in top) {
+            val x = col * cell
+            canvas.drawRect(x - h, y - h, x + h, y + h, freePaint)
+        }
     }
 
     /**
@@ -180,23 +213,55 @@ class SwarmRenderer {
     }
 
     /** Tas aplati contre un bord latéral : fine ondulation de pixels verts qui pulse. */
-    fun drawDockRipple(canvas: Canvas, width: Float, height: Float, left: Boolean, time: Double, cell: Float, alert: Boolean) {
-        val t = time * 2 * PI / 1.8
-        val pulse = 0.55 + 0.45 * sin(t)
-        val color = if (alert) Palette.ALERT else Palette.NEON_GREEN
+    /**
+     * Tas aplati contre un bord latéral : fine ondulation de pixels qui pulse (#21), enrichie par
+     * la vie du bord ([edge]) : réveil au toucher, micro-vagues de voix, clignement de surveillance,
+     * frisson d'impatience, bouderie, onde d'aplatissement, notification orange, alerte rouge, sommeil.
+     */
+    fun drawDockRipple(
+        canvas: Canvas, width: Float, height: Float, left: Boolean, time: Double, cell: Float, alert: Boolean,
+        edge: EdgeLife? = null,
+    ) {
+        val sleep = edge?.sleep ?: 0.0
+        // Sommeil profond : souffle beaucoup plus lent et plus faible.
+        val period = 1.8 + 3.5 * sleep
+        val t = time * 2 * PI / period
+        val glow = edge?.touchGlow ?: 0.0
+        val pulse = ((0.55 + 0.45 * sin(t)) * (1 - 0.6 * sleep) * (edge?.watchBlink ?: 1.0) + 0.5 * glow).coerceIn(0.1, 1.0)
+        val alarmed = alert || (edge?.alert ?: 0.0) > 0
+        val sulking = (edge?.sulk ?: 0.0) > 0
+        val color = when {
+            alarmed -> Palette.ALERT
+            sulking -> Palette.VIOLET_DEEP
+            else -> Palette.NEON_GREEN
+        }
+        val voice = edge?.voice ?: 0.0
+        val enter = ((edge?.enter ?: 0.0) / EdgeLife.ENTER_S).coerceIn(0.0, 1.0)
+        val shiver = (edge?.shiver ?: 0.0) > 0
+        val notifyRow = edge?.notify
         val rows = (height / cell).toInt()
         for (r in 0 until rows) {
             val y = r * cell
             // Profil de goutte aplatie : épaisse au milieu, effilée aux extrémités.
             val u = r.toDouble() / max(1, rows - 1) * 2 - 1
             val thickness = sqrt(max(0.0, 1 - u * u))
-            val wave = sin(r * 0.55 - t * 2) * 1.2 + sin(r * 0.21 + t) * 0.8
-            val cols = (thickness * (2.2 + wave * 0.6)).coerceIn(0.0, 4.0).roundToInt()
+            val wave = sin(r * 0.55 - t * 2) * (1.2 + 2.0 * voice) + sin(r * 0.21 + t) * 0.8
+            val cols = (thickness * (2.2 + wave * 0.6 + glow * 1.5 + enter * 3)).coerceIn(0.0, 6.0).roundToInt()
+            // Frisson : les rangées tremblent d'un pixel, en alternance.
+            val jitter = if (shiver && (r + (time * 30).toInt()) % 2 == 0) cell * (if (left) 1 else -1) else 0f
+            // Notification : quelques rangées orange qui parcourent le bord de haut en bas.
+            val notifying = notifyRow != null && kotlin.math.abs(r - notifyRow * rows) < 3
             for (k in 0..cols) {
-                val x = if (left) k * cell else width - (k + 1) * cell
+                val x = (if (left) k * cell else width - (k + 1) * cell) + jitter
                 val inner = k == 0
-                freePaint.color = if (inner) Palette.withAlpha(Palette.VIOLET_DARK, 0.9)
-                else Palette.withAlpha(color, (pulse * (1 - k / (cols + 1.5))).coerceIn(0.15, 1.0))
+                freePaint.color = when {
+                    inner -> Palette.withAlpha(Palette.VIOLET_DARK, 0.9)
+                    notifying -> Palette.withAlpha(Palette.ORANGE, 0.95)
+                    // Voix perçue : micro-vagues vert / orange sur la tranche.
+                    voice > 0.15 && (r + k + (time * 8).toInt()) % 4 == 0 -> Palette.withAlpha(Palette.ORANGE, 0.5 + 0.5 * voice)
+                    sulking && k % 2 == 0 -> Palette.withAlpha(Palette.LIME, 0.25)
+                    else -> Palette.withAlpha(color, (pulse * (1 - k / (cols + 1.5))).coerceIn(0.12, 1.0))
+                }
                 canvas.drawRect(x, y, x + cell * 0.95f, y + cell * 0.95f, freePaint)
             }
             if ((r * 7 + (time * 11).toInt()) % 9 == 0) {

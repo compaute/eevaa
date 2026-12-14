@@ -80,6 +80,12 @@ class AssistantSession(context: Context, private val ui: Ui) {
         /** Lance l'appli nommée ; renvoie son nom affiché, ou null si introuvable. */
         fun onLaunchApp(name: String): String?
 
+        /** Niveau de voix entendu pendant l'écoute passive du mot « Bulle » (repli sur le bord). */
+        fun onAmbientLevel(level: Double)
+
+        /** On l'a appelée puis on n'a rien dit (petit frisson d'impatience). */
+        fun onIgnored()
+
         /** Réglages d'expressivité changés (paramètres, menu rapide ou commande vocale). */
         fun onLiveliness(liveliness: Liveliness)
 
@@ -212,7 +218,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         wakeHeard = false
         voice.start(settings.speechLocale, object : VoiceInput.Listener {
             override fun onLevel(level: Double) {
-                if (wakeHeard) ui.onAudioLevel(level)
+                if (wakeHeard) ui.onAudioLevel(level) else ui.onAmbientLevel(level)
             }
 
             override fun onPartial(text: String) {
@@ -320,6 +326,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
             override fun onPartial(text: String) = ui.onTranscript(text)
             override fun onFinal(text: String) {
                 if (text.isBlank()) {
+                    ui.onIgnored()
                     ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                     scheduleWake()
                 } else {
