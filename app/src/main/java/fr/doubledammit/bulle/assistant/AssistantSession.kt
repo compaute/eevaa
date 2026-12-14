@@ -29,6 +29,9 @@ import fr.doubledammit.bulle.ai.ToneDetector
 import fr.doubledammit.bulle.core.personaText
 import fr.doubledammit.bulle.core.voiceStyle
 import fr.doubledammit.bulle.command.FollowUp
+import fr.doubledammit.bulle.improve.SelfImprove
+import fr.doubledammit.bulle.BuildConfig
+import android.os.Build
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -71,6 +74,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
         /** Lance l'appli nommée ; renvoie son nom affiché, ou null si introuvable. */
         fun onLaunchApp(name: String): String?
+
+        /** Ouvre une page web (demande d'amélioration GitHub pré-remplie). */
+        fun onOpenUrl(url: String)
     }
 
     private val store = SettingsStore(context)
@@ -326,9 +332,60 @@ class AssistantSession(context: Context, private val ui: Ui) {
                 ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                 confirm("J'ouvre $label.")
             }
+            is Command.Improve -> requestImprovement(cmd.request)
             is Command.Ask -> return false
         }
         return true
+    }
+
+    /**
+     * « Améliore-toi : … » → Issue GitHub `self-improve` (jamais de code modifié ici).
+     * Avec jeton : créée directement ; sans jeton ou en cas d'échec : page pré-remplie à valider.
+     */
+    private fun requestImprovement(request: String) {
+        if (request.length < 4) {
+            ui.onExpression(Expression.CURIOUS)
+            ui.onMode(if (settings.ttsEnabled) BubbleMode.SPEAKING else BubbleMode.IDLE, heavy = false, error = false)
+            confirm("Dis-moi ce que tu veux améliorer, par exemple : améliore-toi, ajoute un mode nuit.")
+            return
+        }
+        val draft = SelfImprove.draft(
+            request, BuildConfig.VERSION_NAME, "Android ${Build.VERSION.RELEASE}", "${Build.MANUFACTURER} ${Build.MODEL}",
+        )
+        val token = keys.github
+        if (token.isBlank()) {
+            ui.onOpenUrl(SelfImprove.newIssueUrl(draft))
+            ui.onExpression(Expression.HAPPY)
+            ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            confirm("Je t'ouvre GitHub avec la demande pré-remplie : il te reste à la valider.")
+            return
+        }
+        busy = true
+        ui.onExpression(Expression.FOCUSED)
+        ui.onMode(BubbleMode.THINKING, heavy = false, error = false)
+        worker.execute {
+            val result = runCatching { SelfImprove.createIssue(token, draft) }
+            main.post {
+                busy = false
+                result.onSuccess { created ->
+                    lastReply = Reply("Demande d'amélioration n°${created.number} créée : ${created.url}", request, "GitHub")
+                    ui.onExpression(Expression.HAPPY)
+                    ui.onMode(if (settings.ttsEnabled) BubbleMode.SPEAKING else BubbleMode.IDLE, heavy = false, error = false)
+                    confirm(
+                        "C'est noté ! Demande numéro ${created.number} envoyée sur GitHub. Elle sera préparée sur une " +
+                            "branche à part, et rien n'arrive ici sans ta validation.",
+                    )
+                    scheduleWake(4000)
+                }.onFailure { e ->
+                    // Jeton refusé, réseau… : repli sur la page pré-remplie.
+                    ui.onOpenUrl(SelfImprove.newIssueUrl(draft))
+                    ui.onExpression(Expression.UNSURE)
+                    ui.onMode(if (settings.ttsEnabled) BubbleMode.SPEAKING else BubbleMode.IDLE, heavy = false, error = false)
+                    confirm("GitHub a refusé la création directe (${e.message}). Je t'ouvre la page pour la valider à la main.")
+                    scheduleWake(4000)
+                }
+            }
+        }
     }
 
     private fun confirm(text: String) {

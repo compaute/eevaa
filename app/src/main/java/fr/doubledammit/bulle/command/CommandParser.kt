@@ -11,6 +11,9 @@ sealed interface Command {
     data class PickImage(val question: String) : Command
     data class LaunchApp(val appName: String) : Command
     data class Ask(val text: String) : Command
+
+    /** « Améliore-toi : … » : demande d'amélioration envoyée au dépôt GitHub (voir `improve/`). */
+    data class Improve(val request: String) : Command
 }
 
 /**
@@ -31,11 +34,18 @@ object CommandParser {
         val raw = text.trim()
         val t = normalize(raw)
         if (t.isEmpty()) return Command.Ask(raw)
+        improve.find(raw)?.let { return Command.Improve(it.groupValues[1].trim()) }
         if (t.length <= MAX_POSTURE_LENGTH) posture(t)?.let { return it }
         if (t.length <= MAX_VISUAL_LENGTH) visual(t, raw)?.let { return it }
         if (t.length <= MAX_POSTURE_LENGTH) launchApp(t)?.let { return it }
         return Command.Ask(raw)
     }
+
+    private val improve = Regex(
+        "^(?:bulle[\\s,]*)?(?:am[ée]liore[\\s-]*toi|auto[\\s-]*am[ée]lioration|(?:demande|suggestion|id[ée]e) d['’\\s]*am[ée]lioration|" +
+            "propose une am[ée]lioration)\\s*[:,.-]?\\s*(.*)$",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
 
     private fun has(t: String, pattern: String) = Regex(pattern).containsMatchIn(t)
 

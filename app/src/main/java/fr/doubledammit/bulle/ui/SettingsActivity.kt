@@ -1,6 +1,7 @@
 package fr.doubledammit.bulle.ui
 
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
 import fr.doubledammit.bulle.system.ScreenshotService
 import android.provider.Settings
@@ -29,6 +30,7 @@ import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Personality
 import fr.doubledammit.bulle.core.SettingsStore
 import fr.doubledammit.bulle.system.OverlayService
+import fr.doubledammit.bulle.system.Updater
 
 /** Paramètres : clés API (chiffrées), modèles, routage, promenade, voix. */
 class SettingsActivity : Activity() {
@@ -196,6 +198,44 @@ class SettingsActivity : Activity() {
         })
         if (voiceName.isNotBlank()) voiceLabel.text = "Voix Android (secours) : $voiceName"
 
+        col.addView(Ui.title(this, "Auto-amélioration (GitHub)"))
+        col.addView(
+            Ui.text(
+                this,
+                "Dis « Améliore-toi : <ton idée> ». Bulle crée une demande (Issue) sur le dépôt ${Updater.REPOSITORY} ; " +
+                    "GitHub la prépare sur une branche à part, vérifie la compilation et ouvre une Pull Request en " +
+                    "brouillon. Rien n'arrive sur ton téléphone sans que tu fusionnes toi-même. Sans jeton, la page " +
+                    "GitHub s'ouvre pré-remplie.",
+                13f, Palette.TEXT_DIM,
+            ),
+        )
+        val githubToken = secretField("Jeton GitHub (optionnel : accès « Issues » de ce dépôt seulement)", k.github)
+        col.addView(githubToken)
+
+        col.addView(Ui.title(this, "Écran verrouillé"))
+        val lockWake = switch(
+            "Dire « Bulle » téléphone verrouillé : l'écran s'allume et elle apparaît en grand pour répondre " +
+                "(le téléphone reste verrouillé ; n'importe qui à côté peut aussi lui parler)",
+            s.lockScreenWake,
+        )
+        col.addView(lockWake)
+        if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            if (!nm.canUseFullScreenIntent()) {
+                col.addView(
+                    Ui.text(
+                        this,
+                        "Sur certains téléphones, Android exige l'autorisation « Notifications plein écran » pour " +
+                            "qu'elle apparaisse sur l'écran verrouillé.",
+                        13f, Palette.TEXT_DIM,
+                    ),
+                )
+                col.addView(Ui.button(this, "Autoriser les notifications plein écran") {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                })
+            }
+        }
+
         col.addView(Ui.title(this, "Capture d'écran"))
         val keepShare = switch(
             "Garder le partage d'écran ouvert : Android ne demande l'accord qu'une fois tant que la bulle tourne " +
@@ -255,10 +295,14 @@ class SettingsActivity : Activity() {
                     personality = chosenPersonality(),
                     personalityCustom = custom.input.text.toString().trim(),
                     keepScreenShare = keepShare.isChecked,
+                    lockScreenWake = lockWake.isChecked,
                 ),
             )
             store.saveKeys(
-                ApiKeys(openAiKey.input.value(""), geminiKey.input.value(""), anthropicKey.input.value(""), meliousKey.input.value("")),
+                ApiKeys(
+                    openAiKey.input.value(""), geminiKey.input.value(""), anthropicKey.input.value(""), meliousKey.input.value(""),
+                    githubToken.input.value(""),
+                ),
             )
             OverlayService.reload(this)
             Toast.makeText(this, "Paramètres enregistrés.", Toast.LENGTH_SHORT).show()

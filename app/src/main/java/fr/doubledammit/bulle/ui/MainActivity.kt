@@ -540,6 +540,10 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         return floatArrayOf(b[0] - r[0] + bubble.width / 2f, b[1] - r[1] + bubble.height / 2f)
     }
 
+    override fun onOpenUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
     override fun onLaunchApp(name: String): String? {
         panelBox.removeAllViews()
         return AppLauncher(this).launch(name)
