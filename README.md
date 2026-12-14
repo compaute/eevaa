@@ -46,6 +46,13 @@ Les réponses d'analyse d'image proposent « Rechercher » (recherche web) et
   `ZONE:`), sinon les pixels convergent autour de la bulle. Pas de service
   d'accessibilité (autorisation trop intrusive). Détails dans `PLAN.md`.
 
+## Voix et personnalité
+- Après une réponse à une question posée à la voix, Bulle reste à l'écoute : enchaîne
+  directement, ou dis « merci » / ne dis rien pour qu'elle se range.
+- Voix naturelle par Gemini TTS (clé Gemini, en ligne), intonation selon l'émotion ;
+  repli automatique sur la voix Android.
+- Personnalité au choix dans les paramètres (Espiègle et chaleureuse par défaut) + traits libres.
+
 ## Développement
 ```
 gradle testDebugUnitTest   # tests JVM (fluide, postures, parseur, IA, mise à jour)

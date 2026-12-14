@@ -67,6 +67,24 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
    place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
 
+## Conversation, voix naturelle et personnalité
+- **Écoute de relance** (`AssistantSession.listenFollowUp`, réglage « Rester à l'écoute ») : après une
+  réponse dite à voix haute à une question posée à la voix, le micro se rouvre tout seul (bulle en
+  écoute, curieuse). Silence, « merci », « c'est tout »… (`command/FollowUp`) : retour discret au
+  repos, sans message d'erreur. L'historique de la conversation est gardé (20 tours).
+- **Voix naturelle** (`audio/GeminiTts`, `Speaker`) : Gemini TTS via l'API Interactions
+  (`/v1beta/interactions`, modèles essayés dans l'ordre : `gemini-3.8-flash-tts`,
+  `gemini-3.8-flash-lite-tts`, `gemini-3.1-flash-tts-preview`), voix prédéfinie au choix (Leda par
+  défaut) et consigne d'intonation = caractère + émotion de la réponse (enjouée, hésitante…).
+  La première phrase est synthétisée seule pour parler vite, la suite pendant la lecture.
+  Sans clé Gemini, hors ligne ou en cas d'erreur : repli automatique sur la voix Android
+  (débit 1,0, petites pauses entre les phrases). La synthèse OpenAI n'est pas utilisée : ses
+  modèles TTS (`gpt-4o-mini-tts`…) sont annoncés arrêtés le 6 janvier 2027.
+- **Personnalité** (`core/Personality`) : Espiègle et chaleureuse (défaut), Douce et posée, Sobre ;
+  plus des traits libres ajoutés par l'utilisateur. Elle remplace l'identité neutre du prompt
+  principal (règles ACTION conservées) et colore le ton de la vision et de Claude. Une question
+  posée à la voix demande une réponse « orale » (phrases courtes, sans listes).
+
 ### Limites Android (documentées aussi dans le code)
 - **Capture d'écran (MediaProjection)** : on obtient seulement des pixels, aucune
   information sur les éléments affichés par les autres applis. La zone d'intérêt est donc
@@ -102,3 +120,8 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
 - Capture d'écran : pixels aspirés vers le tas, puis agglutinés sur l'élément cité, bulle
   à côté ; zone imprécise possible (estimation IA). Bouton « Tester le scan et
   l'agglutination » dans l'appli pour voir l'effet sans clé.
+- Conversation : poser une question à la voix, attendre la fin de la réponse, enchaîner
+  sans redire « Bulle » ; dire « merci » ou se taire → elle se range.
+- Voix naturelle : Paramètres → Voix naturelle → Tester (message si Gemini TTS échoue, avec
+  la raison ; la voix Android prend alors le relais). Vérifier le délai avant la première phrase.
+- Personnalité : changer de préréglage, ajouter des traits, vérifier le ton des réponses.
