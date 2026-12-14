@@ -40,6 +40,11 @@ Les réponses d'analyse d'image proposent « Rechercher » (recherche web) et
   l'autorisation est accordée ; certaines surcouches Android peuvent quand même
   bloquer la reconnaissance vocale hors de l'appli : la saisie texte reste disponible.
 - **Repli sur le bord** : la fenêtre se réduit à une bande de 24 dp.
+  Appelée repliée, seule une petite tête (84×120 dp) sort du bord pour écouter.
+- **Agglutination sur l'écran** : la capture ne donne que des pixels, pas la position
+  des éléments des autres applis ; la zone d'intérêt est estimée par l'IA (ligne
+  `ZONE:`), sinon les pixels convergent autour de la bulle. Pas de service
+  d'accessibilité (autorisation trop intrusive). Détails dans `PLAN.md`.
 
 ## Développement
 ```

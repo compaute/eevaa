@@ -19,9 +19,11 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 
 ## Architecture (3 couches)
 - A. Moteur visuel `fluid/` : `FluidSwarm` (métaballes pixelisées, lancement, écoute,
-  réflexion, nappe écrasée), `SwarmRenderer`, `BubbleView`, `ScanCornersView`.
+  réflexion, nappe écrasée, expressions), `SwarmRenderer`, `BubbleView` (tête qui dépasse),
+  `ScanCornersView` + `Agglutination` (pixels qui convergent sur la zone analysée).
 - B. Système `system/` : `OverlayService`, `CompanionController` (postures, drag,
-  aimantation, repli, promenade), `PostureLayout`, `ScreenCapturer` (MediaProjection),
+  aimantation, repli, tête qui dépasse, visite d'une zone), `WanderBrain` (promenade),
+  `PostureLayout`, `ScreenCapturer` (MediaProjection),
   `CaptureActivity` (accord / galerie), `Updater` (Releases GitHub).
 - C. Audio, vision, IA : `audio/Voice.kt`, `ai/` (OpenAI, Gemini, Claude avec images,
   routage, prompts), `command/CommandParser` (postures et demandes visuelles en local),
@@ -35,6 +37,50 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 - [x] 3. Overlay natif, tactile, capture d'écran / image, mise à jour auto, version affichée (+ tests)
 - [x] 4. Voix, clés chiffrées, vision et recherche par image, assistant + Claude (+ tests)
 - [x] Gate CI verte et APK publié (voir journal ci-dessous)
+- [x] 5. Animations vivantes (branche `feat/animations-vivantes`, voir section dédiée)
+
+## Animations vivantes (branche `feat/animations-vivantes`)
+Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C).
+
+1. **Tête qui dépasse du bord (peek & call)** – `CompanionController`, `BubbleView.peekLeft`.
+   Repliée sur un bord, un appel (« Bulle » ou tap) fait sortir seulement une petite tête
+   liquide (fenêtre 84×120 dp collée au bord) : yeux néon, clin d'œil de temps en temps,
+   regard vers le centre de l'écran. Elle écoute ainsi ; si elle répond, elle sort en
+   entier puis retourne se replier au repos. Glisser la tête la sort comme avant.
+2. **Expressions selon le ton** – `ai/ToneDetector` (texte → `Expression`), `FluidSwarm`
+   (bounce / sag / tilt / focus lissés), `EyeSprites` (FOCUS, SAD), `SwarmRenderer`.
+   - Curieux (écoute, réponse qui relance) : yeux grands ouverts, tête inclinée, ondulations vertes.
+   - Enthousiaste : rebond, impulsions vertes et touches orange.
+   - Concentré (code, technique) : paupière mi-close, regard droit, rotation et agitation réduites.
+   - Perplexe (« je ne sais pas », appli introuvable) : masse affaissée, pixels qui coulent,
+     regard vers le bas, mouvement ralenti. L'alerte rouge reste réservée aux vraies erreurs.
+   L'expression tient pendant la réponse puis 3 s, puis revient au neutre.
+3. **Promenade vivante** – `system/WanderBrain` (pur, testé) : trajets courbes, départ et
+   freinage doux, micro-changements de cap, pauses d'observation (1,2–3,2 s) où le regard
+   se balade ; étirement liquide dans le sens de la marche (vitesse → `motionX/Y`).
+   Une promenade spontanée retient le poste de départ et y revient en douceur dès qu'on
+   l'appelle (écoute / réponse).
+4. **Agglutination sur l'écran analysé** – `fluid/Agglutination` (pur, testé),
+   `ScanCornersView`, `MessageParser.zone`, `Prompts.VISION_SCREEN`.
+   Pendant l'analyse, des pixels naissent sur les bords et coulent vers le tas ; quand la
+   réponse arrive, ils convergent et s'étirent sur la zone d'intérêt (les coins viennent
+   l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
+   place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
+
+### Limites Android (documentées aussi dans le code)
+- **Capture d'écran (MediaProjection)** : on obtient seulement des pixels, aucune
+  information sur les éléments affichés par les autres applis. La zone d'intérêt est donc
+  une **estimation de l'IA** (ligne « ZONE: x1,y1,x2,y2 » en millièmes de l'image), qui peut
+  être imprécise ; si elle manque, est invalide ou couvre presque tout l'écran, les pixels
+  convergent en anneau autour du tas (comportement de repli fluide).
+- **Image importée (galerie)** : elle ne correspond à rien à l'écran, donc pas de zone :
+  convergence vers le tas.
+- **Service d'accessibilité** : il donnerait les positions exactes des éléments
+  (`AccessibilityNodeInfo.getBoundsInScreen`) mais exige une autorisation lourde et
+  sensible (lecture de tout l'écran) et est encadré par Google Play ; il n'est **pas**
+  utilisé dans cette version.
+- Fenêtres : la fenêtre d'effet est plein écran (non tactile) ; la correspondance px de la
+  capture ↔ px de la fenêtre est approchée (encoches, barres système).
 
 ## Journal CI
 - Build 7 (b23b0d4) : tests unitaires OK, `assembleRelease` OK, release v1.0.7
@@ -47,3 +93,12 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 - Micro depuis la bulle flottante (restrictions Android en arrière-plan).
 - Capture d'écran (accord MediaProjection) + bordures de scan + analyse.
 - Mise à jour v1.0.6 (Flutter) → v1.0.7 (Kotlin) par-dessus : même identifiant et même clé.
+- Repliée sur un bord, dire « Bulle » ou taper : seule la tête sort (clin d'œil, regard vers
+  le centre), écoute ; une réponse la fait sortir puis elle retourne se replier.
+- Expressions : « je ne sais pas » → tas affaissé, pixels qui coulent ; réponse enjouée →
+  rebond orange/vert ; code → paupière mi-close ; écoute → tête inclinée.
+- Promenade (paramètres) : trajets courbes, pauses où elle regarde autour, retour au poste
+  quand on l'appelle.
+- Capture d'écran : pixels aspirés vers le tas, puis agglutinés sur l'élément cité, bulle
+  à côté ; zone imprécise possible (estimation IA). Bouton « Tester le scan et
+  l'agglutination » dans l'appli pour voir l'effet sans clé.
