@@ -67,6 +67,31 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
    place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
 
+## Micro-vie (EEVAA n'a jamais l'air figée)
+`fluid/MicroLife` (pur, testé), branché dans `FluidSwarm` et `SwarmRenderer` :
+- clignements variés : simple, double, **décalé** (un œil après l'autre), **œil plissé** curieux ;
+- **coups d'œil** rapides à gauche/droite puis retour (plus discrets en conversation, aucun
+  pendant la réflexion ou quand le regard est imposé) ;
+- **respiration** lente de la masse (±3 %, plus ample au repos) ;
+- **frémissements** : quelques pixels pâles naissent en permanence au bord de la masse et y retombent.
+
+## Écran verrouillé
+`ui/LockScreenActivity`, `system/BubbleMirror`, réglage « Écran verrouillé » (activé par défaut).
+Dire « Bulle » téléphone verrouillé ou écran éteint : l'écran s'allume et une grande bulle apparaît
+au centre (par-dessus le verrouillage, `showWhenLocked` / `turnScreenOn`), elle écoute et répond à
+voix haute ; elle se range 5 s après la fin de l'échange, d'un tap ou au déverrouillage. Le téléphone
+reste verrouillé. Lancement direct (exemption « Afficher par-dessus d'autres applis ») et, en
+secours, notification plein écran (Android 14+ : autorisation « Notifications plein écran »).
+Limites : l'écoute du mot « Bulle » écran éteint dépend du constructeur (économie d'énergie,
+service de reconnaissance) ; n'importe qui à proximité peut lui parler.
+
+## Auto-amélioration encadrée (GitHub)
+Voir `docs/SELF_IMPROVE.md`. « Améliore-toi : … » → Issue `self-improve` (`improve/SelfImprove`,
+secrets masqués) → workflow `self-improve.yml` : branche `self-improve/issue-<n>`, spec + journal,
+agent Claude Code optionnel (secret `ANTHROPIC_API_KEY`), garde-fous
+`scripts/self-improve-guard.sh`, compilation + tests, APK de test, PR brouillon. Jamais de push sur
+`main`, fusion manuelle. Règles de l'agent : `CLAUDE.md`.
+
 ## Conversation, voix naturelle et personnalité
 - **Écoute de relance** (`AssistantSession.listenFollowUp`, réglage « Rester à l'écoute ») : après une
   réponse dite à voix haute à une question posée à la voix, le micro se rouvre tout seul (bulle en
@@ -140,4 +165,10 @@ boutons dans « Dernière réponse »).
 - Capture à la voix (« Bulle, analyse l'écran ») : réponse dite sans fenêtre de texte ;
   2e capture sans fenêtre « Partager votre écran » (partage gardé ouvert) ; avec le service
   d'accessibilité activé, plus aucune fenêtre du tout.
+- Micro-vie au repos : clignements parfois décalés ou un œil plissé, coups d'œil, respiration,
+  petits pixels qui frémissent.
+- Écran verrouillé : verrouiller, dire « Bulle » → l'écran s'allume, grande bulle, réponse vocale,
+  elle se range seule. Tester écran éteint (dépend du téléphone).
+- « Améliore-toi : <idée> » → page GitHub pré-remplie (ou Issue directe avec jeton) ; vérifier
+  que le workflow crée la branche `self-improve/issue-<n>` et commente l'Issue.
 - Personnalité : changer de préréglage, ajouter des traits, vérifier le ton des réponses.
