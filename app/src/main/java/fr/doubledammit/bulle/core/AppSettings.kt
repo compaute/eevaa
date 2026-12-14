@@ -2,7 +2,7 @@ package fr.doubledammit.bulle.core
 
 import android.content.Context
 
-enum class MainProvider(val label: String) { OPENAI("OpenAI"), GEMINI("Gemini") }
+enum class MainProvider(val label: String) { OPENAI("OpenAI"), GEMINI("Gemini"), MELIOUS("Melious") }
 
 /** Réglages non secrets. */
 data class AppSettings(
@@ -10,6 +10,8 @@ data class AppSettings(
     val openAiModel: String = DEFAULT_OPENAI_MODEL,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val claudeModel: String = DEFAULT_CLAUDE_MODEL,
+    val meliousModel: String = DEFAULT_MELIOUS_MODEL,
+    val meliousVisionModel: String = DEFAULT_MELIOUS_VISION_MODEL,
     val autoRouteToClaude: Boolean = true,
     val wanderingEnabled: Boolean = true,
     val wanderDelayMinutes: Int = 2,
@@ -24,12 +26,26 @@ data class AppSettings(
         /** Modèles retirés par les fournisseurs : remplacés au chargement. */
         val RETIRED_MODELS = setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
         const val DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
+
+        // Melious (API compatible OpenAI, modèles open-weight hébergés en Europe).
+        const val MELIOUS_BASE_URL = "https://api.melious.ai/v1"
+        const val DEFAULT_MELIOUS_MODEL = "gpt-oss-120b"
+        const val DEFAULT_MELIOUS_VISION_MODEL = "mistral-small-3.2-24b-instruct"
     }
 }
 
 /** Clés API (jamais dans le code : stockées chiffrées, voir [SecureKeys]). */
-data class ApiKeys(val openAi: String = "", val gemini: String = "", val anthropic: String = "") {
-    fun forMain(p: MainProvider) = if (p == MainProvider.OPENAI) openAi else gemini
+data class ApiKeys(
+    val openAi: String = "",
+    val gemini: String = "",
+    val anthropic: String = "",
+    val melious: String = "",
+) {
+    fun forMain(p: MainProvider) = when (p) {
+        MainProvider.OPENAI -> openAi
+        MainProvider.GEMINI -> gemini
+        MainProvider.MELIOUS -> melious
+    }
     val hasClaude get() = anthropic.isNotBlank()
 }
 
@@ -46,6 +62,8 @@ class SettingsStore(context: Context) {
             openAiModel = str("openAiModel", d.openAiModel),
             geminiModel = str("geminiModel", d.geminiModel).let { if (it in AppSettings.RETIRED_MODELS) d.geminiModel else it },
             claudeModel = str("claudeModel", d.claudeModel),
+            meliousModel = str("meliousModel", d.meliousModel),
+            meliousVisionModel = str("meliousVisionModel", d.meliousVisionModel),
             autoRouteToClaude = prefs.getBoolean("autoRouteToClaude", d.autoRouteToClaude),
             wanderingEnabled = prefs.getBoolean("wanderingEnabled", d.wanderingEnabled),
             wanderDelayMinutes = prefs.getInt("wanderDelayMinutes", d.wanderDelayMinutes).coerceIn(1, 60),
@@ -61,6 +79,8 @@ class SettingsStore(context: Context) {
             .putString("openAiModel", s.openAiModel)
             .putString("geminiModel", s.geminiModel)
             .putString("claudeModel", s.claudeModel)
+            .putString("meliousModel", s.meliousModel)
+            .putString("meliousVisionModel", s.meliousVisionModel)
             .putBoolean("autoRouteToClaude", s.autoRouteToClaude)
             .putBoolean("wanderingEnabled", s.wanderingEnabled)
             .putInt("wanderDelayMinutes", s.wanderDelayMinutes)
@@ -70,11 +90,12 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
-    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"))
+    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"), keys.get("melious"))
 
     fun saveKeys(k: ApiKeys) {
         keys.put("openai", k.openAi.trim())
         keys.put("gemini", k.gemini.trim())
         keys.put("anthropic", k.anthropic.trim())
+        keys.put("melious", k.melious.trim())
     }
 }

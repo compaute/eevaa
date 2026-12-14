@@ -166,7 +166,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         ui.onMode(BubbleMode.THINKING, heavy = target == AiTarget.CLAUDE, error = false)
         if (image != null) ui.onScan(true)
 
-        val client = AiRouter.client(target, settings, keys)
+        val client = AiRouter.client(target, settings, keys, hasImage = image != null)
         val system = when {
             image != null -> Prompts.VISION
             target == AiTarget.CLAUDE -> Prompts.CLAUDE

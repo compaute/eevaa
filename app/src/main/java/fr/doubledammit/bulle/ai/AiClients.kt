@@ -67,13 +67,19 @@ object Http {
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 }
 
-/** Assistant principal via OpenAI (Chat Completions, avec vision). */
-class OpenAiClient(private val apiKey: String, private val model: String) : AiClient {
-    override val label = "OpenAI"
-
+/**
+ * Assistant principal via l'API Chat Completions d'OpenAI, avec vision.
+ * Sert aussi aux fournisseurs compatibles (Melious) via une autre URL de base.
+ */
+class OpenAiClient(
+    private val apiKey: String,
+    private val model: String,
+    private val baseUrl: String = "https://api.openai.com/v1",
+    override val label: String = "OpenAI",
+) : AiClient {
     override fun complete(system: String, history: List<ChatTurn>): String {
         val json = Http.postJson(
-            "https://api.openai.com/v1/chat/completions",
+            "$baseUrl/chat/completions",
             mapOf("authorization" to "Bearer $apiKey"),
             buildBody(model, system, history), 90_000,
         )
@@ -99,7 +105,7 @@ class OpenAiClient(private val apiKey: String, private val model: String) : AiCl
 
         fun parse(json: JSONObject): String {
             val text = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
-            return text.trim().ifEmpty { throw AiException("Réponse vide d'OpenAI.") }
+            return text.trim().ifEmpty { throw AiException("Réponse vide du modèle.") }
         }
     }
 }

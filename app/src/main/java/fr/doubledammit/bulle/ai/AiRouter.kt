@@ -41,10 +41,19 @@ object AiRouter {
         )
     }
 
-    fun client(target: AiTarget, s: AppSettings, k: ApiKeys): AiClient = when (target) {
+    fun client(target: AiTarget, s: AppSettings, k: ApiKeys, hasImage: Boolean = false): AiClient = when (target) {
         AiTarget.CLAUDE -> ClaudeClient(k.anthropic, s.claudeModel)
-        AiTarget.MAIN -> if (s.mainProvider == MainProvider.OPENAI) OpenAiClient(k.openAi, s.openAiModel)
-        else GeminiClient(k.gemini, s.geminiModel)
+        AiTarget.MAIN -> when (s.mainProvider) {
+            MainProvider.OPENAI -> OpenAiClient(k.openAi, s.openAiModel)
+            MainProvider.GEMINI -> GeminiClient(k.gemini, s.geminiModel)
+            // Melious : un modèle texte et un modèle vision distincts.
+            MainProvider.MELIOUS -> OpenAiClient(
+                k.melious,
+                if (hasImage) s.meliousVisionModel else s.meliousModel,
+                AppSettings.MELIOUS_BASE_URL,
+                "Melious",
+            )
+        }
     }
 }
 

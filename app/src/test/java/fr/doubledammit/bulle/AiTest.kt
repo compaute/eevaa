@@ -12,6 +12,7 @@ import fr.doubledammit.bulle.ai.Role
 import fr.doubledammit.bulle.ai.Segment
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
+import fr.doubledammit.bulle.core.MainProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,6 +33,16 @@ class AiTest {
         assertNull(blocked.target)
         assertTrue(blocked.problem!!.contains("Paramètres"))
         assertNull(AiRouter.decide("x", settings, ApiKeys(openAi = "sk"), forceClaude = true).target)
+    }
+
+    @Test
+    fun melious() {
+        val s = settings.copy(mainProvider = MainProvider.MELIOUS)
+        val k = ApiKeys(melious = "sk-mel-x")
+        val d = AiRouter.decide("Quel temps fait-il ?", s, k)
+        assertEquals(AiTarget.MAIN, d.target)
+        assertEquals("Melious", AiRouter.client(AiTarget.MAIN, s, k).label)
+        assertNull(AiRouter.decide("bonjour", s, ApiKeys(openAi = "sk")).target)
     }
 
     @Test

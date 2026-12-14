@@ -53,7 +53,10 @@ class SettingsActivity : Activity() {
         val openAiModel = field("Modèle OpenAI", s.openAiModel)
         val geminiKey = secretField("Clé API Gemini", k.gemini)
         val geminiModel = field("Modèle Gemini", s.geminiModel)
-        listOf(openAiKey, openAiModel, geminiKey, geminiModel).forEach { col.addView(it) }
+        val meliousKey = secretField("Clé API Melious (sk-mel-…)", k.melious)
+        val meliousModel = field("Modèle Melious (texte)", s.meliousModel)
+        val meliousVision = field("Modèle Melious (images)", s.meliousVisionModel)
+        listOf(openAiKey, openAiModel, geminiKey, geminiModel, meliousKey, meliousModel, meliousVision).forEach { col.addView(it) }
 
         col.addView(Ui.title(this, "Délégation à Claude (code, analyses complexes)"))
         val anthropicKey = secretField("Clé API Anthropic", k.anthropic)
@@ -109,6 +112,8 @@ class SettingsActivity : Activity() {
                     openAiModel = openAiModel.input.value(AppSettings.DEFAULT_OPENAI_MODEL),
                     geminiModel = geminiModel.input.value(AppSettings.DEFAULT_GEMINI_MODEL),
                     claudeModel = claudeModel.input.value(AppSettings.DEFAULT_CLAUDE_MODEL),
+                    meliousModel = meliousModel.input.value(AppSettings.DEFAULT_MELIOUS_MODEL),
+                    meliousVisionModel = meliousVision.input.value(AppSettings.DEFAULT_MELIOUS_VISION_MODEL),
                     autoRouteToClaude = autoRoute.isChecked,
                     wanderingEnabled = wander.isChecked,
                     wanderDelayMinutes = delay,
@@ -117,7 +122,9 @@ class SettingsActivity : Activity() {
                     speechLocale = locale.input.value("fr-FR"),
                 ),
             )
-            store.saveKeys(ApiKeys(openAiKey.input.value(""), geminiKey.input.value(""), anthropicKey.input.value("")))
+            store.saveKeys(
+                ApiKeys(openAiKey.input.value(""), geminiKey.input.value(""), anthropicKey.input.value(""), meliousKey.input.value("")),
+            )
             OverlayService.reload(this)
             Toast.makeText(this, "Paramètres enregistrés.", Toast.LENGTH_SHORT).show()
             finish()
