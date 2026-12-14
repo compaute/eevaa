@@ -17,6 +17,7 @@ import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.audio.VoiceInput
 import fr.doubledammit.bulle.command.Command
 import fr.doubledammit.bulle.command.CommandParser
+import fr.doubledammit.bulle.command.WakeWord
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
 import fr.doubledammit.bulle.core.BubbleMode
