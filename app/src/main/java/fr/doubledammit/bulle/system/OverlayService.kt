@@ -36,6 +36,9 @@ import fr.doubledammit.bulle.core.Palette
 import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
+import fr.doubledammit.bulle.core.Zone
+import fr.doubledammit.bulle.core.Expression
+import android.graphics.RectF
 import fr.doubledammit.bulle.ui.MainActivity
 import fr.doubledammit.bulle.ui.MenuActions
 import fr.doubledammit.bulle.ui.Panels
@@ -117,7 +120,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         session.destroy()
         handler.removeCallbacksAndMessages(null)
         hidePanel()
-        showScanWindow(false)
+        scanView?.let { removeScanWindow(it) }
         showCloseTarget(false, false)
         runCatching { wm.removeView(bubble) }
         super.onDestroy()
@@ -361,12 +364,16 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     private fun showScanWindow(show: Boolean) {
         val existing = scanView
         if (!show) {
-            existing?.let { runCatching { wm.removeView(it) } }
-            scanView = null
+            // Fin sans zone : les pixels refluent vers le tas, puis la fenêtre disparaît.
+            existing?.release { removeScanWindow(existing) }
             return
         }
-        if (existing != null) return
+        // Nouvelle analyse pendant que l'effet précédent reflue : on repart d'un effet neuf.
+        existing?.let { removeScanWindow(it) }
         val v = ScanCornersView(this)
+        // Les pixels sont aspirés vers le tas (fenêtre plein écran : px écran ≈ px de la vue).
+        val b = controller.box
+        v.setSink(b.centerX.toFloat(), b.centerY.toFloat())
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, OVERLAY_TYPE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -375,6 +382,11 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         )
         wm.addView(v, p)
         scanView = v
+    }
+
+    private fun removeScanWindow(v: ScanCornersView) {
+        runCatching { wm.removeView(v) }
+        if (scanView === v) scanView = null
     }
 
     private fun onCaptureGranted(intent: Intent) {
@@ -403,7 +415,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                     onMode(BubbleMode.SPEAKING, heavy = false, error = true)
                 } else {
                     val file = ImageTools.saveJpeg(this, bitmap, "capture_${System.currentTimeMillis()}.jpg")
-                    session.analyzeImage(file, question.ifBlank { "Analyse cette capture d'écran." })
+                    session.analyzeImage(file, question.ifBlank { "Analyse cette capture d'écran." }, fromScreen = true)
                 }
             }
         }, 450)
@@ -438,6 +450,24 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     }
 
     override fun onScan(active: Boolean) = showScanWindow(active)
+
+    override fun onExpression(expression: Expression) = controller.setExpression(expression)
+
+    override fun onFocusZone(zone: Zone?) {
+        val v = scanView ?: return
+        // La capture couvre tout l'écran : fractions de l'image → px écran (estimation de l'IA).
+        val rect = zone?.let {
+            RectF(
+                (it.left * screenWidth).toFloat(), (it.top * screenHeight).toFloat(),
+                (it.right * screenWidth).toFloat(), (it.bottom * screenHeight).toFloat(),
+            )
+        }
+        val b = controller.box
+        v.setSink(b.centerX.toFloat(), b.centerY.toFloat())
+        v.focus(rect) { removeScanWindow(v) }
+        // La bulle vient se placer à côté de ce qu'elle regarde (et y revient ensuite à sa place).
+        rect?.let { controller.visit(Box(it.left.toInt(), it.top.toInt(), it.width().toInt(), it.height().toInt())) }
+    }
 
     override fun onLaunchApp(name: String): String? {
         hidePanel()

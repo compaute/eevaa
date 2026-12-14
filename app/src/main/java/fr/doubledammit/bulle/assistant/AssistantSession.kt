@@ -23,6 +23,9 @@ import fr.doubledammit.bulle.core.AppSettings
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.core.SettingsStore
+import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.Zone
+import fr.doubledammit.bulle.ai.ToneDetector
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -53,6 +56,15 @@ class AssistantSession(context: Context, private val ui: Ui) {
         fun onCaptureRequested(question: String)
         fun onPickRequested(question: String)
         fun onScan(active: Boolean)
+
+        /** Ton de la réponse : expression du tas (curieux, enthousiaste, concentré, perplexe). */
+        fun onExpression(expression: Expression)
+
+        /**
+         * Fin de l'analyse d'image : zone d'intérêt estimée (fractions 0..1 de la capture) sur laquelle
+         * les pixels s'agglutinent, ou null (image importée, zone inconnue) : convergence vers le tas.
+         */
+        fun onFocusZone(zone: Zone?)
 
         /** Lance l'appli nommée ; renvoie son nom affiché, ou null si introuvable. */
         fun onLaunchApp(name: String): String?
@@ -254,17 +266,24 @@ class AssistantSession(context: Context, private val ui: Ui) {
     }
 
     /** Analyse d'une capture d'écran ou d'une image importée (JPEG). */
-    fun analyzeImage(file: File, question: String) {
+    fun analyzeImage(file: File, question: String, fromScreen: Boolean = false) {
         val bytes = runCatching { file.readBytes() }.getOrNull()
         if (bytes == null) {
             localMessage("Image illisible.", isError = true)
             return
         }
         val image = ImageData(Base64.encodeToString(bytes, Base64.NO_WRAP))
-        ask(question.ifBlank { "Analyse cette image." }, image, file.absolutePath, forceClaude = false, fromVoice = false)
+        ask(question.ifBlank { "Analyse cette image." }, image, file.absolutePath, forceClaude = false, fromVoice = false, fromScreen = fromScreen)
     }
 
-    private fun ask(question: String, image: ImageData?, imagePath: String?, forceClaude: Boolean, fromVoice: Boolean) {
+    private fun ask(
+        question: String,
+        image: ImageData?,
+        imagePath: String?,
+        forceClaude: Boolean,
+        fromVoice: Boolean,
+        fromScreen: Boolean = false,
+    ) {
         stopWakeWord()
         if (voice.isListening) voice.stop()
         speaker.stop()
@@ -281,11 +300,13 @@ class AssistantSession(context: Context, private val ui: Ui) {
         lastImagePath = imagePath
         setReply(null)
         ui.onTranscript(question)
+        ui.onExpression(Expression.NEUTRAL)
         ui.onMode(BubbleMode.THINKING, heavy = target == AiTarget.CLAUDE, error = false)
         if (image != null) ui.onScan(true)
 
         val client = AiRouter.client(target, settings, keys, hasImage = image != null)
         val system = when {
+            image != null && fromScreen -> Prompts.VISION_SCREEN
             image != null -> Prompts.VISION
             target == AiTarget.CLAUDE -> Prompts.CLAUDE
             else -> Prompts.MAIN
@@ -303,8 +324,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
             main.post {
                 if (id != requestId) return@post
                 busy = false
-                ui.onScan(false)
                 result.onSuccess { answer ->
+                    // Analyse terminée : les pixels s'agglutinent sur la zone vue (estimée par l'IA), puis reviennent.
+                    if (image != null) ui.onFocusZone(if (fromScreen) MessageParser.zone(answer) else null)
                     // L'IA a reconnu un ordre (ouvrir une appli, posture…) : on l'exécute.
                     val action = if (image == null && target == AiTarget.MAIN) MessageParser.action(answer) else null
                     if (action != null) {
@@ -331,6 +353,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     val voiceOnly = fromVoice && currentSettings.ttsEnabled && image == null &&
                         MessageParser.parse(r.display).none { it is Segment.Code }
                     if (!voiceOnly) setReply(r)
+                    ui.onExpression(ToneDetector.detect(r.display))
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
                     if (currentSettings.ttsEnabled) {
                         speaker.speak(MessageParser.speakable(answer), currentSettings.speechLocale, currentSettings.voiceName)
@@ -338,6 +361,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
                         ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                     }
                 }.onFailure { e ->
+                    ui.onScan(false)
+                    ui.onExpression(Expression.UNSURE)
                     setReply(Reply("${client.label} : ${e.message}", question, client.label, isError = true, imagePath = imagePath))
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = true)
                 }
@@ -388,6 +413,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     private fun localMessage(text: String, isError: Boolean, question: String = "") {
         busy = false
         setReply(Reply(text, question, "Bulle", isError = isError).also { lastReply = it })
+        ui.onExpression(ToneDetector.detect(text, isError))
         ui.onMode(BubbleMode.SPEAKING, heavy = false, error = isError)
     }
 

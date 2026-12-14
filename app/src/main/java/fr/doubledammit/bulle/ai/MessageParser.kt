@@ -1,5 +1,7 @@
 package fr.doubledammit.bulle.ai
 
+import fr.doubledammit.bulle.core.Zone
+
 sealed interface Segment {
     data class Text(val text: String) : Segment
     data class Code(val code: String, val language: String) : Segment
@@ -10,6 +12,11 @@ object MessageParser {
     private val fence = Regex("^```([\\w#+.\\-]*)[^\\n]*\\n([\\s\\S]*?)^```[ \\t]*$", RegexOption.MULTILINE)
     private val openFence = Regex("^```([\\w#+.\\-]*)[^\\n]*\\n", RegexOption.MULTILINE)
     private val searchLine = Regex("^\\s*RECHERCHE\\s*:\\s*(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+    private val zoneLine = Regex(
+        "^\\s*ZONE\\s*:\\s*(\\d{1,4})\\s*[,; ]\\s*(\\d{1,4})\\s*[,; ]\\s*(\\d{1,4})\\s*[,; ]\\s*(\\d{1,4}).*$",
+        setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE),
+    )
+    private val anyZoneLine = Regex("^\\s*ZONE\\s*:.*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
     private val actionLine = Regex("^\\s*ACTION\\s*:\\s*(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
 
     /** Ordre détecté par l'IA (ligne « ACTION: … »), à exécuter par l'appli. */
@@ -18,8 +25,37 @@ object MessageParser {
     /** Requête de recherche web proposée par la vision (ligne « RECHERCHE: … »). */
     fun searchQuery(reply: String): String? = searchLine.findAll(reply).lastOrNull()?.groupValues?.get(1)?.trim()?.ifEmpty { null }
 
-    /** Réponse sans les lignes techniques « RECHERCHE: … » et « ACTION: … ». */
-    fun withoutSearchLine(reply: String) = reply.replace(searchLine, "").replace(actionLine, "").trim()
+    /**
+     * Zone d'intérêt estimée par la vision (ligne « ZONE: x1,y1,x2,y2 » en millièmes
+     * de l'image), en fractions 0..1. Null si absente, invalide ou couvrant presque tout l'écran.
+     */
+    fun zone(reply: String): Zone? {
+        val m = zoneLine.findAll(reply).lastOrNull() ?: return null
+        val v = m.groupValues.drop(1).map { it.toDouble().coerceIn(0.0, 1000.0) / 1000.0 }
+        var l = minOf(v[0], v[2])
+        var r = maxOf(v[0], v[2])
+        var t = minOf(v[1], v[3])
+        var b = maxOf(v[1], v[3])
+        if (r - l <= 0.0 || b - t <= 0.0) return null
+        if ((r - l) * (b - t) > 0.85) return null
+        // Taille minimale : une cible trop petite reste visible et encadrable.
+        if (r - l < MIN_ZONE) {
+            val c = (l + r) / 2
+            l = (c - MIN_ZONE / 2).coerceIn(0.0, 1 - MIN_ZONE)
+            r = l + MIN_ZONE
+        }
+        if (b - t < MIN_ZONE) {
+            val c = (t + b) / 2
+            t = (c - MIN_ZONE / 2).coerceIn(0.0, 1 - MIN_ZONE)
+            b = t + MIN_ZONE
+        }
+        return Zone(l, t, r, b)
+    }
+
+    private const val MIN_ZONE = 0.06
+
+    /** Réponse sans les lignes techniques « RECHERCHE: … », « ACTION: … » et « ZONE: … ». */
+    fun withoutSearchLine(reply: String) = reply.replace(searchLine, "").replace(actionLine, "").replace(anyZoneLine, "").trim()
 
     fun parse(reply: String): List<Segment> {
         val out = ArrayList<Segment>()

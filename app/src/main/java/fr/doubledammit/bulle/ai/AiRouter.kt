@@ -78,4 +78,13 @@ object Prompts {
         "Android. Réponds en français, brièvement : décris ce que montre l'image, extrais le texte important, puis " +
         "réponds précisément à sa demande. Termine TOUJOURS par une dernière ligne de la forme " +
         "« RECHERCHE: <requête web courte> » utile pour approfondir ce que montre l'image."
+
+    /**
+     * Capture d'écran : la vision indique en plus où se trouve l'élément dont elle parle.
+     * C'est une estimation (Android ne donne pas la position des éléments des autres applis).
+     */
+    const val VISION_SCREEN = VISION + " Juste avant cette ligne RECHERCHE, ajoute une ligne " +
+        "« ZONE: x1,y1,x2,y2 » : le rectangle de l'élément de l'écran le plus pertinent pour la demande, " +
+        "en millièmes de la largeur et de la hauteur de l'image (0 = haut/gauche, 1000 = bas/droite). " +
+        "Si aucun élément précis n'est concerné, écris « ZONE: aucune »."
 }

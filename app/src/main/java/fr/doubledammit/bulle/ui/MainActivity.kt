@@ -28,6 +28,9 @@ import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.core.Visuals
 import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
+import fr.doubledammit.bulle.core.Zone
+import fr.doubledammit.bulle.core.Expression
+import android.graphics.RectF
 import fr.doubledammit.bulle.system.AppLauncher
 import fr.doubledammit.bulle.system.Box
 import fr.doubledammit.bulle.system.BubbleHost
@@ -214,9 +217,10 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         col.addView(
             Ui.row(this).apply {
                 addView(Ui.button(this@MainActivity, "Rejouer le lancement") { recreate() })
-                addView(Ui.button(this@MainActivity, "Tester l'effet de scan") {
+                addView(Ui.button(this@MainActivity, "Tester le scan et l'agglutination") {
+                    // Démo : scan, puis agglutination sur une zone fictive et retour vers le tas.
                     onScan(true)
-                    handler.postDelayed({ onScan(false) }, 3500)
+                    handler.postDelayed({ onFocusZone(Zone(0.15, 0.3, 0.85, 0.42)) }, 2500)
                 })
             },
         )
@@ -496,12 +500,44 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     }
 
     override fun onScan(active: Boolean) {
-        if (active && scanView == null) {
-            scanView = ScanCornersView(this).also { root.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
-        } else if (!active) {
-            scanView?.let { root.removeView(it) }
-            scanView = null
+        val existing = scanView
+        if (active) {
+            existing?.let { removeScan(it) }
+            scanView = ScanCornersView(this).also {
+                it.setSink(bubbleCenterInRoot()[0], bubbleCenterInRoot()[1])
+                root.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        } else {
+            existing?.release { removeScan(existing) }
         }
+    }
+
+    override fun onExpression(expression: Expression) = controller.setExpression(expression)
+
+    /** Dans l'appli, seules les images importées sont analysées : convergence vers le tas. */
+    override fun onFocusZone(zone: Zone?) {
+        val v = scanView ?: return
+        v.setSink(bubbleCenterInRoot()[0], bubbleCenterInRoot()[1])
+        val rect = zone?.let {
+            RectF(
+                (it.left * root.width).toFloat(), (it.top * root.height).toFloat(),
+                (it.right * root.width).toFloat(), (it.bottom * root.height).toFloat(),
+            )
+        }
+        v.focus(rect) { removeScan(v) }
+    }
+
+    private fun removeScan(v: ScanCornersView) {
+        root.removeView(v)
+        if (scanView === v) scanView = null
+    }
+
+    private fun bubbleCenterInRoot(): FloatArray {
+        val b = IntArray(2)
+        val r = IntArray(2)
+        bubble.getLocationOnScreen(b)
+        root.getLocationOnScreen(r)
+        return floatArrayOf(b[0] - r[0] + bubble.width / 2f, b[1] - r[1] + bubble.height / 2f)
     }
 
     override fun onLaunchApp(name: String): String? {

@@ -7,27 +7,66 @@ import android.graphics.RectF
 import android.view.Choreographer
 import android.view.View
 import fr.doubledammit.bulle.core.Palette
+import fr.doubledammit.bulle.core.Zone
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Effet de capture / analyse : bordures de pixels aux 4 coins de l'écran
- * (ou de la zone cible) et balayage vert néon qui parcourt l'écran.
+ * Effet de capture / analyse :
+ *  - bordures de pixels aux 4 coins et balayage vert néon pendant l'analyse ;
+ *  - pixels liquides aspirés depuis les bords vers le tas ;
+ *  - agglutination sur la zone d'intérêt (coins qui l'encadrent), puis
+ *    redéploiement vers le tas et disparition (voir [Agglutination]).
  */
 class ScanCornersView(context: Context) : View(context), Choreographer.FrameCallback {
     private val paint = Paint().apply { isAntiAlias = false }
     private val density = resources.displayMetrics.density
     private val cell = 5 * density
-    private var startNanos = 0L
-    private var time = 0.0
+    private var lastNanos = 0L
     private var running = false
+    private val flow = Agglutination().also { it.cell = (cell * 2.4).toDouble() }
+    private var sized = false
+    private var onDone: (() -> Unit)? = null
+    private var sinkSet = false
 
-    /** Zone cible (sinon : tout l'écran). */
-    var target: RectF? = null
+    /** Position du tas (px de cette vue) : là où les pixels sont aspirés. */
+    fun setSink(x: Float, y: Float) {
+        flow.sinkX = x.toDouble()
+        flow.sinkY = y.toDouble()
+        sinkSet = true
+    }
+
+    /** Zone d'intérêt (px de cette vue) ou null (repli autour du tas) ; `done` à la fin du redéploiement. */
+    fun focus(zone: RectF?, done: () -> Unit) {
+        onDone = done
+        flow.focus(zone?.let { Zone(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) })
+    }
+
+    /** Fin sans zone : redéploiement vers le tas puis `done`. */
+    fun release(done: () -> Unit) {
+        onDone = done
+        flow.release()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (!sized && w > 0 && h > 0) {
+            sized = true
+            flow.reset(w.toDouble(), h.toDouble())
+            // Position du tas inconnue : le centre de l'écran.
+            if (!sinkSet) {
+                flow.sinkX = w / 2.0
+                flow.sinkY = h / 2.0
+            }
+        }
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         running = true
-        startNanos = 0L
+        lastNanos = 0L
         Choreographer.getInstance().postFrameCallback(this)
     }
 
@@ -39,28 +78,46 @@ class ScanCornersView(context: Context) : View(context), Choreographer.FrameCall
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
-        if (startNanos == 0L) startNanos = frameTimeNanos
-        time = (frameTimeNanos - startNanos) / 1e9
+        val dt = if (lastNanos == 0L) 0.0 else ((frameTimeNanos - lastNanos) / 1e9).coerceIn(0.0, 0.05)
+        lastNanos = frameTimeNanos
+        if (sized && dt > 0) flow.step(dt)
         invalidate()
+        if (flow.phase == Agglutination.Phase.DONE) {
+            val cb = onDone
+            onDone = null
+            cb?.invoke()
+        }
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val r = target ?: RectF(cell * 2, cell * 2, width - cell * 2, height - cell * 2)
-        // Déploiement : les bordures grandissent pendant 0,4 s.
-        val grow = (time / 0.4).coerceIn(0.0, 1.0)
-        val arm = (12 * grow).toInt().coerceAtLeast(1)
-        val pulse = 0.65 + 0.35 * sin(time * 6)
-        corner(canvas, r.left, r.top, 1f, 1f, arm, pulse)
-        corner(canvas, r.right - cell, r.top, -1f, 1f, arm, pulse)
-        corner(canvas, r.left, r.bottom - cell, 1f, -1f, arm, pulse)
-        corner(canvas, r.right - cell, r.bottom - cell, -1f, -1f, arm, pulse)
+        if (!sized) return
+        val time = flow.time
+        val phase = flow.phase
+        val fade = when (phase) {
+            Agglutination.Phase.RELEASE -> 0.5
+            Agglutination.Phase.DONE -> 0.0
+            else -> 1.0
+        }
+        val f = flow.frame
+        val r = RectF(f.left.toFloat(), f.top.toFloat(), f.right.toFloat(), f.bottom.toFloat())
 
-        // Balayage vertical avec traînée qui s'estompe.
-        if (grow >= 1) {
+        // Coins : déploiement pendant 0,4 s, puis pulsation.
+        val grow = (time / 0.4).coerceIn(0.0, 1.0)
+        val arm = (12 * grow).toInt().coerceAtLeast(1).coerceAtMost(((r.width() / cell) / 3).toInt().coerceAtLeast(2))
+        val pulse = (0.65 + 0.35 * sin(time * 6)) * fade
+        if (fade > 0) {
+            corner(canvas, r.left, r.top, 1f, 1f, arm, pulse)
+            corner(canvas, r.right - cell, r.top, -1f, 1f, arm, pulse)
+            corner(canvas, r.left, r.bottom - cell, 1f, -1f, arm, pulse)
+            corner(canvas, r.right - cell, r.bottom - cell, -1f, -1f, arm, pulse)
+        }
+
+        // Balayage vertical avec traînée, seulement pendant l'analyse de tout l'écran.
+        if (grow >= 1 && phase == Agglutination.Phase.ABSORB) {
             val period = 1.6
-            val phase = (time % period) / period
-            val y = r.top + (r.height() - cell) * phase.toFloat()
+            val p = (time % period) / period
+            val y = r.top + (r.height() - cell) * p.toFloat()
             for (trail in 0 until 6) {
                 val ty = y - trail * cell * 1.4f
                 if (ty < r.top) break
@@ -74,6 +131,32 @@ class ScanCornersView(context: Context) : View(context), Choreographer.FrameCall
                 }
             }
         }
+
+        // Pixels liquides, alignés sur la grille, étirés dans le sens de leur vitesse.
+        for (g in flow.grains) {
+            if (g.alpha <= 0.01) continue
+            paint.color = Palette.withAlpha(toneColor(g.tone), g.alpha)
+            val gx = snap(g.x)
+            val gy = snap(g.y)
+            canvas.drawRect(gx, gy, gx + cell * 0.9f, gy + cell * 0.9f, paint)
+            val speed = hypot(g.vx, g.vy)
+            if (speed > cell * 25) {
+                // Traînée : un pixel en arrière, plus pâle (étirement liquide).
+                paint.color = Palette.withAlpha(toneColor(g.tone), g.alpha * 0.45)
+                val bx = snap(g.x - g.vx / speed * cell * 1.2)
+                val by = snap(g.y - g.vy / speed * cell * 1.2)
+                if (abs(bx - gx) + abs(by - gy) > 0.5f) canvas.drawRect(bx, by, bx + cell * 0.9f, by + cell * 0.9f, paint)
+            }
+        }
+    }
+
+    private fun snap(v: Double) = (floor(v / cell) * cell).toFloat()
+
+    private fun toneColor(tone: Int) = when (tone) {
+        Agglutination.TONE_LIME -> Palette.LIME
+        Agglutination.TONE_VIOLET -> Palette.VIOLET_DEEP
+        Agglutination.TONE_ORANGE -> Palette.ORANGE
+        else -> Palette.NEON_GREEN
     }
 
     private fun corner(canvas: Canvas, x0: Float, y0: Float, dx: Float, dy: Float, arm: Int, pulse: Double) {
