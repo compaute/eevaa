@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Corner
+import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.core.Visuals
 import fr.doubledammit.bulle.fluid.BubbleView
@@ -59,7 +60,25 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
     private var audioLevel = 0.0
     private var wandering = false
     private var dragging = false
-    private var wanderTarget: Box? = null
+    private val brain = WanderBrain()
+
+    /** Poste à retrouver après une promenade spontanée. */
+    private var homeBox: Box? = null
+
+    /** Tête qui dépasse du bord (appel ou réaction pendant le repli). */
+    var peeking = false
+        private set
+
+    /** Sorti du repli pour répondre : y retourner ensuite (côté gauche = true). */
+    private var returnToDock: Boolean? = null
+
+    /** Visite d'une zone analysée : position à retrouver et regard vers la cible. */
+    private var visitReturn: Box? = null
+    private var visitGazeX: Double? = null
+    private var visitGazeY: Double? = null
+
+    private var expression = Expression.NEUTRAL
+    private var expressionUntil = 0L
     var wanderingEnabled = true
     var wanderDelayMs = 120_000L
     private var lastInteraction = SystemClock.uptimeMillis()
@@ -100,16 +119,114 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
     // ----------------------------------------------------------- Session
 
     fun setSessionMode(mode: BubbleMode, heavy: Boolean, error: Boolean) {
+        val docked = posture as? Posture.Docked
         if (mode != BubbleMode.IDLE) {
+            // Promenade spontanée interrompue : retour propre à son poste pour écouter / répondre.
+            if (wandering && posture == Posture.Free) returnHome()
             touch()
-            // Une activité fait ressortir le compagnon replié ou écrasé.
-            if (posture is Posture.Docked || posture == Posture.SquashedTop) applyPosture(Posture.Free)
+            when {
+                // Appelée pendant le repli : seule la tête sort du bord, elle jette un œil et écoute.
+                docked != null && (mode == BubbleMode.LISTENING || mode == BubbleMode.THINKING) -> if (!peeking) enterPeek(docked.left)
+                // Elle a quelque chose à dire : elle sort complètement, puis retournera se cacher.
+                docked != null -> {
+                    returnToDock = docked.left
+                    exitPeek(toDock = false)
+                    applyPosture(Posture.Free)
+                }
+                posture == Posture.SquashedTop -> applyPosture(Posture.Free)
+            }
+        } else {
+            if (peeking && docked != null) exitPeek(toDock = true)
+            returnToDock?.let { left ->
+                returnToDock = null
+                applyPosture(Posture.Docked(left))
+            }
+            endVisit()
         }
         if (mode == BubbleMode.THINKING && sessionMode != BubbleMode.THINKING) heat = 0.0
         sessionMode = mode
         this.heavy = heavy
         this.error = error
         if (mode != BubbleMode.LISTENING) audioLevel = 0.0
+    }
+
+    /** Ton de la réponse : gardé pendant la réponse puis quelques secondes. */
+    fun setExpression(e: Expression) {
+        expression = e
+        expressionUntil = SystemClock.uptimeMillis() + 3000
+    }
+
+    // ------------------------------------------------- Tête qui dépasse
+
+    private fun peekBox(left: Boolean): Box {
+        val w = dp(84f)
+        val h = dp(120f)
+        val y = (box.centerY - h / 2).coerceIn(host.topInset, host.screenHeight - host.bottomInset - h)
+        return Box(if (left) 0 else host.screenWidth - w, y, w, h)
+    }
+
+    private fun enterPeek(left: Boolean) {
+        peeking = true
+        view.dockLeft = null
+        view.peekLeft = left
+        jumpTo(peekBox(left))
+    }
+
+    private fun exitPeek(toDock: Boolean) {
+        if (!peeking) return
+        peeking = false
+        view.peekLeft = null
+        val left = (posture as? Posture.Docked)?.left ?: false
+        if (toDock) {
+            view.dockLeft = left
+            jumpTo(layout.docked(left, box.centerY))
+        }
+    }
+
+    // ------------------------------------------- Zone analysée à l'écran
+
+    /**
+     * Va se coller à côté de la zone d'intérêt (px écran) en la regardant, sans la masquer.
+     * Elle revient à sa place quand l'échange se termine.
+     */
+    fun visit(target: Box) {
+        if (posture is Posture.Docked || posture == Posture.SquashedTop) applyPosture(Posture.Free)
+        val l = layout
+        val gap = dp(8f)
+        val right = target.x + target.w + gap
+        val left = target.x - gap - size
+        val x = when {
+            right + size <= host.screenWidth -> right
+            left >= 0 -> left
+            else -> target.centerX - size / 2
+        }
+        val beside = right + size <= host.screenWidth || left >= 0
+        val y = if (beside) target.centerY - size / 2
+        else if (target.y + target.h + gap + size <= host.screenHeight - host.bottomInset) target.y + target.h + gap
+        else target.y - gap - size
+        if (visitReturn == null) visitReturn = box
+        val dest = l.free(x, y)
+        animateTo(dest, 900)
+        val dx = (target.centerX - dest.centerX).toDouble()
+        val dy = (target.centerY - dest.centerY).toDouble()
+        val d = hypot(dx, dy).coerceAtLeast(1.0)
+        visitGazeX = dx / d
+        visitGazeY = dy / d
+    }
+
+    private fun endVisit() {
+        val back = visitReturn ?: return
+        visitReturn = null
+        visitGazeX = null
+        visitGazeY = null
+        animateTo(back, 800)
+    }
+
+    private fun returnHome() {
+        val home = homeBox ?: return
+        homeBox = null
+        wandering = false
+        animateTo(layout.snap(home.x, home.y), 700)
     }
 
     fun setAudioLevel(level: Double) {
@@ -119,9 +236,14 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
     // ----------------------------------------------------------- Postures
 
     fun applyPosture(p: Posture) {
+        if (peeking) {
+            peeking = false
+            view.peekLeft = null
+        }
         posture = p
         wandering = p == Posture.Wander
-        wanderTarget = null
+        if (wandering) brain.reset(box.x.toDouble(), box.y.toDouble())
+        homeBox = null
         touch()
         val l = layout
         val target = when (p) {
@@ -200,8 +322,16 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
                         dragging = true
                         handler.removeCallbacks(longPress)
                         // Sortir d'une posture fixe : le compagnon redevient un tas libre sous le doigt.
+                        // L'utilisateur reprend la main : plus de retour automatique (poste, repli, zone visitée).
+                        homeBox = null
+                        returnToDock = null
+                        visitReturn = null
+                        visitGazeX = null
+                        visitGazeY = null
                         if (box.w != size || box.h != size) {
                             posture = Posture.Free
+                            peeking = false
+                            view.peekLeft = null
                             view.dockLeft = null
                             startBox = Box(
                                 (e.rawX - size / 2).toInt(), (e.rawY - size / 2).toInt(), size, size,
@@ -230,7 +360,8 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
                         host.showCloseTarget(false, false)
                         onDragEnd()
                     } else if (!longPressed && e.actionMasked == MotionEvent.ACTION_UP) {
-                        if (posture is Posture.Docked) applyPosture(Posture.Free) else host.onTap()
+                        // Repliée : un tap l'appelle (la tête sort du bord et elle écoute).
+                        host.onTap()
                     }
                 }
             }
@@ -280,7 +411,12 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
         val now = SystemClock.uptimeMillis()
         val canWander = sessionMode == BubbleMode.IDLE && animTo == null && !dragging &&
             (posture == Posture.Wander || (posture == Posture.Free && wanderingEnabled && now - lastInteraction >= wanderDelayMs))
-        if (canWander && !wandering) wandering = true
+        if (canWander && !wandering) {
+            wandering = true
+            brain.reset(fx, fy)
+            // Promenade spontanée : on retiendra le poste pour y revenir.
+            if (posture == Posture.Free && homeBox == null) homeBox = box
+        }
         if (!canWander && posture != Posture.Wander) wandering = false
 
         val anim = animTo
@@ -296,20 +432,16 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
             }
             moveTo(fx, fy, anim.w, anim.h)
         } else if (wandering && !dragging && sessionMode == BubbleMode.IDLE && box.w == size) {
-            val l = layout
-            val target = wanderTarget ?: l.wanderTarget(rng.nextDouble(), rng.nextDouble()).also { wanderTarget = it }
-            val dx = target.x - fx
-            val dy = target.y - fy
-            val dist = hypot(dx, dy)
-            val stepPx = WANDER_SPEED_DP * density * dt
-            if (dist <= stepPx) {
-                fx = target.x.toDouble()
-                fy = target.y.toDouble()
-                wanderTarget = null
-            } else {
-                fx += dx / dist * stepPx
-                fy += dy / dist * stepPx
-            }
+            // Promenade vivante : trajets courbes, freinage, pauses d'observation.
+            val lo = layout.wanderTarget(0.0, 0.0)
+            val hi = layout.wanderTarget(1.0, 1.0)
+            brain.step(
+                dt,
+                lo.x.toDouble(), hi.x.toDouble(), lo.y.toDouble(), hi.y.toDouble(),
+                WANDER_SPEED_DP * density,
+            )
+            fx = brain.x
+            fy = brain.y
             moveTo(fx, fy, size, size)
         }
 
@@ -325,8 +457,38 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
             wandering -> BubbleMode.WANDERING
             else -> BubbleMode.IDLE
         }
+        if (expression != Expression.NEUTRAL && sessionMode == BubbleMode.IDLE && now > expressionUntil) {
+            expression = Expression.NEUTRAL
+        }
+        // Regard : vers la zone visitée, vers le centre de l'écran quand la tête dépasse, ou pendant les pauses.
+        val gazeX: Double?
+        val gazeY: Double?
+        when {
+            visitGazeX != null -> {
+                gazeX = visitGazeX
+                gazeY = visitGazeY
+            }
+            peeking -> {
+                gazeX = if (view.peekLeft == true) 1.0 else -1.0
+                gazeY = ((host.screenHeight / 2 - box.centerY).toDouble() / host.screenHeight * 2).coerceIn(-1.0, 1.0)
+            }
+            wandering && brain.paused -> {
+                gazeX = brain.gazeX
+                gazeY = brain.gazeY
+            }
+            else -> {
+                gazeX = null
+                gazeY = null
+            }
+        }
         // Les déplacements sont en px écran ; le tas raisonne en px de la vue (même échelle).
-        view.visuals = Visuals(mode, audioLevel, heat, motionX * density, motionY * density)
+        view.visuals = Visuals(
+            mode, audioLevel, heat, motionX * density, motionY * density,
+            expression = expression,
+            gazeX = gazeX,
+            gazeY = gazeY,
+            peeking = peeking,
+        )
     }
 
     private fun moveTo(x: Double, y: Double, w: Int, h: Int) {
