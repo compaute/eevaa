@@ -11,11 +11,13 @@ correction max par lot, passe de nettoyage finale.
       limitée au noyau), onde radar et onde d'échec du scan
 - [x] Lot C — catalogue des 50 animations (AnimationDirector), bord caché (EdgeLife), plein écran
       (FullScreenFx/View), fermeture, repli rapide documenté
-- [ ] Nettoyage + vérification finale
+- [x] Nettoyage (code mort retiré, opacité de fermeture hors de onDraw) + vérification finale
 
 ## Journal CI
 - Lot A (4937779) : tests + APK OK, 1er essai.
 - Lot B (0998a85) : tests + APK OK, 1er essai.
+
+- Lot C (4fda590) : tests + APK OK, 1er essai.
 
 ## Scénarios de test sur le téléphone (avec « Afficher les numéros des animations actives »)
 | N° | Comment la voir |

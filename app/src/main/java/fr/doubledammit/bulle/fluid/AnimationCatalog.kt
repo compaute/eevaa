@@ -61,11 +61,6 @@ enum class Anim(val id: Int, val mode: DisplayMode, val label: String, val where
     FS_ALERT(48, DisplayMode.FULLSCREEN, "Onde d'alerte plein écran", "FullScreenFx.alarm / Agglutination.fail"),
     FS_READING(49, DisplayMode.FULLSCREEN, "Mode calme / lecture", "FullScreenFx.reading"),
     SHUTDOWN(50, DisplayMode.FULLSCREEN, "Fermeture / mise en veille", "collapseScale (BubbleView.collapse)"),
-    ;
-
-    companion object {
-        fun byId(id: Int) = entries.first { it.id == id }
-    }
 }
 
 /** Où en est la posture vis-à-vis des modes de la spécification. */

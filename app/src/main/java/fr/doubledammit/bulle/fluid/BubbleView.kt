@@ -104,6 +104,8 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
                 return
             }
             collapseT = next
+            // Le trait final s'éteint : opacité de la vue (hors du dessin, pas d'effet de bord dans onDraw).
+            alpha = collapseScale(next).third.toFloat()
         }
         if (pendingDt >= 1.0 / targetFps - 0.002 || dt == 0.0 || collapseT != null) {
             swarm.bandHalfWidth = width / 2.0
@@ -124,10 +126,9 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
             return
         }
         collapseT?.let { c ->
-            val (sx, sy, alpha) = collapseScale(c)
+            val (sx, sy, _) = collapseScale(c)
             canvas.save()
             canvas.scale(sx.toFloat(), sy.toFloat(), width / 2f, height / 2f)
-            this.alpha = alpha.toFloat()
             renderer.drawSwarm(canvas, swarm, width / 2f, height / 2f, width / 2f, height / 2f)
             canvas.restore()
             return

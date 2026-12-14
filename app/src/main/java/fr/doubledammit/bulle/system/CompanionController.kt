@@ -27,7 +27,6 @@ import fr.doubledammit.bulle.fluid.Anim
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.random.Random
 
 /** Ce qui porte le compagnon : fenêtre flottante ou calque dans l'appli. */
 interface BubbleHost {
@@ -129,7 +128,6 @@ class CompanionController(
     private var motionY = 0.0
     private var lastFrame = 0L
     private var running = false
-    private val rng = Random.Default
 
     /** À appeler une fois l'hôte mesuré : place le compagnon au bord droit. */
     fun start() {
@@ -186,7 +184,6 @@ class CompanionController(
     var fullScreenSink: ((Visuals) -> Unit)? = null
     private var fullStage = FullStage.NONE
     private var fullStageUntil = 0L
-    private var lastFullSide: Boolean? = null
 
     /** Affiche les numéros des animations actives (paramètre de vérification). */
     var showAnimationIds = false
@@ -389,7 +386,6 @@ class CompanionController(
         } else if (wasFull && p != Posture.FullScreen) {
             val toEdge = p is Posture.Docked
             host.onFullScreen(false, target.centerX, target.centerY, toEdge)
-            lastFullSide = (p as? Posture.Docked)?.left
             setFullStage(if (toEdge) FullStage.TO_EDGE else FullStage.TO_CORNER, 700)
         }
         // Changement de forme (nappe, bande) : saut direct ; sinon glissement animé.
