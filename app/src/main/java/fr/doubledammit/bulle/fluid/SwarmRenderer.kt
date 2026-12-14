@@ -77,7 +77,8 @@ class SwarmRenderer {
      */
     private fun drawEyes(canvas: Canvas, swarm: FluidSwarm) {
         val alert = swarm.heat > 0.95 && swarm.mood != BubbleMode.THINKING
-        val sprite = EyeSprites.forState(swarm.mood, swarm.expression, swarm.eyeOpen, alert)
+        // Fermés seulement si les deux yeux le sont ; sinon chaque œil se ferme à son tour (clignement décalé).
+        val sprite = EyeSprites.forState(swarm.mood, swarm.expression, max(swarm.eyeOpenLeft, swarm.eyeOpenRight), alert)
         val hc = swarm.cell / 2
         val rows = sprite.size
         val cols = sprite[0].length
@@ -89,8 +90,12 @@ class SwarmRenderer {
         // Inclinaison de la tête (curieux) : un œil un peu plus haut que l'autre.
         val tiltCells = (swarm.tilt * 1.6 * sin(swarm.time * 1.6)).roundToInt()
         for (side in listOf(-1, 1)) {
-            // Clin d'œil : l'œil droit se ferme (trait de paupière) quand la tête dépasse du bord.
-            val grid = if (side > 0 && swarm.winking) {
+            // Clin d'œil (tête qui dépasse) ou clignement décalé : cet œil seul est fermé (trait de paupière).
+            val thisOpen = if (side < 0) swarm.eyeOpenLeft else swarm.eyeOpenRight
+            val closedHere = (side > 0 && swarm.winking) || (thisOpen < 0.35 && sprite !== EyeSprites.CLOSED)
+            // Œil plissé de curiosité : paupière à mi-hauteur sur un seul œil.
+            val squint = swarm.life.squintSide == side && sprite === EyeSprites.SOFT
+            val grid = if (closedHere) {
                 Array(rows) { r ->
                     CharArray(cols) { k ->
                         when {
@@ -101,7 +106,8 @@ class SwarmRenderer {
                     }
                 }
             } else {
-                Array(rows) { r -> CharArray(cols) { k -> sprite[r][if (side < 0) k else cols - 1 - k] } }
+                val s = if (squint) EyeSprites.FOCUS else sprite
+                Array(rows) { r -> CharArray(cols) { k -> s[r][if (side < 0) k else cols - 1 - k] } }
             }
             EyeSprites.shiftPupils(grid, px, py)
             val x0 = if (side < 0) -(cols + gap) * hc else gap * hc

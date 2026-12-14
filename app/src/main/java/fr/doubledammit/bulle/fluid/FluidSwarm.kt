@@ -110,9 +110,17 @@ class FluidSwarm(
     var bandHalfWidth = radius * 4
 
     // ------------------------------------------------------------- Yeux
-    /** Ouverture des paupières 0 (fermées) .. 1 (ouvertes). */
+    /** Micro-vie : clignements variés, coups d'œil, respiration, frémissements. */
+    val life = MicroLife(rng)
+
+    /** Calme 0..1 (1 au repos) : amplitude de la micro-vie. */
+    private var calm = 1.0
+
+    /** Ouverture des paupières 0 (fermées) .. 1 (ouvertes) : la plus fermée des deux. */
     var eyeOpen = 1.0
         private set
+    val eyeOpenLeft get() = life.openLeft
+    val eyeOpenRight get() = life.openRight
 
     /** Direction du regard, chaque composante dans -1..1. */
     var lookX = 0.0
@@ -144,8 +152,6 @@ class FluidSwarm(
     private var winkTimer = 3.0
     private var winkLeft = 0.0
     private var expressionTimer = 0.0
-    private var blinkTimer = 2.5
-    private var blinkT = -1.0
     private var saccadeTimer = 1.5
     private var lookTargetX = 0.0
     private var lookTargetY = 0.0
@@ -211,22 +217,15 @@ class FluidSwarm(
 
     private fun updateEyes(dt: Double, v: Visuals) {
         mood = v.mode
-        // Clignement : fermeture puis réouverture en 0,16 s, toutes les 2 à 6 s.
-        if (blinkT >= 0) {
-            blinkT += dt
-            eyeOpen = abs(cos(min(1.0, blinkT / 0.16) * Math.PI))
-            if (blinkT >= 0.16) {
-                blinkT = -1.0
-                eyeOpen = 1.0
-            }
-        } else {
-            blinkTimer -= dt
-            if (blinkTimer <= 0) {
-                blinkT = 0.0
-                // Double clignement de temps en temps.
-                blinkTimer = if (rng.nextDouble() < 0.2) 0.25 else 2.0 + rng.nextDouble() * 4
-            }
+        // Micro-vie : clignements naturels (simples, doubles, décalés, œil plissé), coups d'œil, respiration.
+        calm = when (v.mode) {
+            BubbleMode.IDLE, BubbleMode.WANDERING, BubbleMode.DOCKED, BubbleMode.SQUASHED -> 1.0
+            BubbleMode.SPEAKING -> 0.7
+            BubbleMode.LISTENING -> 0.5
+            BubbleMode.THINKING -> 0.3
         }
+        life.update(dt, calm)
+        eyeOpen = min(life.openLeft, life.openRight)
         // Clin d'œil quand la tête dépasse du bord (« coucou »).
         if (v.peeking) {
             if (winkLeft > 0) {
@@ -278,9 +277,19 @@ class FluidSwarm(
                 }
             }
         }
+        // Petits coups d'œil sur le côté (sauf regard imposé ou en mouvement), plus discrets en conversation.
+        val glanceAmp = when {
+            gx != null && gy != null -> 0.0
+            speed > 5 -> 0.0
+            v.mode == BubbleMode.IDLE || v.mode == BubbleMode.WANDERING || v.mode == BubbleMode.DOCKED -> 1.0
+            v.mode == BubbleMode.THINKING -> 0.0
+            else -> 0.5
+        }
+        val tx = (lookTargetX + life.glanceX * glanceAmp).coerceIn(-1.0, 1.0)
+        val ty = (lookTargetY + life.glanceY * glanceAmp).coerceIn(-1.0, 1.0)
         val k = 1 - exp(-dt * 12)
-        lookX += (lookTargetX - lookX) * k
-        lookY += (lookTargetY - lookY) * k
+        lookX += (tx - lookX) * k
+        lookY += (ty - lookY) * k
         val wideTarget = if (v.mode == BubbleMode.LISTENING) 0.4 + 0.6 * level else 0.0
         eyeWide += (wideTarget - eyeWide) * (1 - exp(-dt * 8))
     }
@@ -399,7 +408,8 @@ class FluidSwarm(
     // ---------------------------------------------------------------- Gouttes
 
     private fun updateBlobs(dt: Double) {
-        val rad = radius * scale
+        // Respiration lente : la masse gonfle et se relâche à peine.
+        val rad = radius * scale * (1 + life.breath)
         val follow = 1 - exp(-dt * (6 + 10 * vortex))
         val n = blobs.size
         for ((i, b) in blobs.withIndex()) {
@@ -453,6 +463,22 @@ class FluidSwarm(
     private fun spawn(dt: Double, v: Visuals) {
         if (introT != null || squash > 0.5) return
         val rad = radius * scale
+
+        // Micro-ondulations : quelques pixels frémissent au bord de la masse en permanence.
+        if (scale > 0.7) {
+            repeat(life.shimmerCount(dt, calm)) {
+                val a = rng.nextDouble() * PI2
+                val r = rad * (0.82 + rng.nextDouble() * 0.18)
+                val sp = radius * (0.15 + rng.nextDouble() * 0.2)
+                pixels += SwarmPixel(
+                    cos(a) * r + offsetX, sin(a) * r + offsetY,
+                    cos(a) * sp, sin(a) * sp,
+                    life = 0.6 + rng.nextDouble() * 0.4,
+                    tone = if (rng.nextDouble() < 0.6) PixelTone.HALO else PixelTone.ENERGY,
+                    attraction = 2.0,
+                )
+            }
+        }
 
         // Pixels qui se détachent du bord puis retombent dans le tas.
         detachTimer -= dt
