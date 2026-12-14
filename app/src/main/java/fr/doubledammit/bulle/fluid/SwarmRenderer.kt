@@ -160,8 +160,9 @@ class SwarmRenderer {
         if (base !== EyeSprites.ERROR) {
             freePaint.color = Palette.withAlpha(Palette.ORANGE, 0.45)
             for (side in listOf(-1, 1)) {
-                val bx = swarm.eyeCenterX + side * (cols / 2.0 + gap / 2) * hc
-                val by = swarm.eyeCenterY + (rows / 2.0 + 1) * hc
+                // Position des joues : d'après le sprite de base (les deux yeux ont la même taille).
+                val bx = swarm.eyeCenterX + side * (sprite[0].length / 2.0 + gap / 2) * hc
+                val by = swarm.eyeCenterY + (sprite.size / 2.0 + 1) * hc
                 for (d in -1..1) {
                     val x = Math.round((bx + d * hc) / hc) * hc
                     val y = Math.round(by / hc) * hc
