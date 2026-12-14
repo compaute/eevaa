@@ -4,92 +4,103 @@ import fr.doubledammit.bulle.core.BubbleMode
 
 /**
  * Sprites des yeux (œil gauche ; le droit est son miroir), sur une grille
- * d'un demi-pixel de fluide. '#' blanc lumineux, 'g' vert néon (paupière),
- * 'o' pupille.
+ * d'un demi-pixel de fluide. '#' blanc, 'o' pupille, '+' reflet (dans la
+ * pupille), 'g' paupière vert néon. Style rond et doux, avec reflet.
  */
 object EyeSprites {
-    /** Regard en amande, incliné et malicieux (repos, promenade). */
-    val MISCHIEVOUS = listOf(
-        "g.........",
-        "ggg.......",
-        ".#######..",
-        ".###oo####",
-        "..##oo###.",
-        "...#####..",
+    /** Grands yeux ronds avec reflet (repos, promenade). */
+    val SOFT = listOf(
+        "..###..",
+        ".#####.",
+        "##ooo##",
+        "#o+ooo#",
+        "#ooooo#",
+        "#ooooo#",
+        "##ooo##",
+        ".#####.",
+        "..###..",
     )
 
-    /** Plus plissé, pupilles qui cherchent (réflexion). */
-    val SLY = listOf(
-        "gg........",
-        ".ggg......",
-        "..######..",
-        "..##oo####",
-        "...#oo###.",
-        ".....###..",
-    )
-
-    /** Grands yeux ronds (écoute). */
+    /** Encore plus grands (écoute). */
     val WIDE = listOf(
-        "..####....",
-        ".######...",
-        "##oo####..",
-        "##oo####..",
-        ".######...",
-        "..####....",
+        "..####..",
+        ".######.",
+        "##oooo##",
+        "#o+oooo#",
+        "#oooooo#",
+        "#oooooo#",
+        "#oooooo#",
+        "##oooo##",
+        ".######.",
+        "..####..",
+    )
+
+    /** Pupilles levées (réflexion). */
+    val THINK = listOf(
+        "..###..",
+        ".#####.",
+        "##+oo##",
+        "#ooooo#",
+        "#ooooo#",
+        "##ooo##",
+        ".#####.",
+        "..###..",
+        ".......",
     )
 
     /** Yeux rieurs ^^ (réponse). */
     val HAPPY = listOf(
-        "..........",
-        "..######..",
-        ".########.",
-        "###....###",
-        "##......##",
-        "..........",
+        ".........",
+        "..#####..",
+        ".#######.",
+        "##.....##",
+        "#.......#",
     )
 
-    /** Yeux en croix (erreur). */
+    /** Yeux >< (erreur). */
     val ERROR = listOf(
-        ".##....##.",
-        "..##..##..",
-        "...####...",
-        "...####...",
-        "..##..##..",
-        ".##....##.",
+        "##.....",
+        ".###...",
+        "...###.",
+        ".###...",
+        "##.....",
     )
 
     /** Paupières fermées (clignement). */
     val CLOSED = listOf(
-        "..........",
-        "..........",
-        "gggggggg..",
-        ".######...",
-        "..........",
-        "..........",
+        ".......",
+        ".......",
+        ".......",
+        ".......",
+        "#######",
+        ".#####.",
+        ".......",
+        ".......",
+        ".......",
     )
 
     fun forState(mode: BubbleMode, eyeOpen: Double, alert: Boolean): List<String> = when {
         eyeOpen < 0.35 -> CLOSED
         alert -> ERROR
         mode == BubbleMode.LISTENING -> WIDE
-        mode == BubbleMode.THINKING -> SLY
+        mode == BubbleMode.THINKING -> THINK
         mode == BubbleMode.SPEAKING -> HAPPY
-        else -> MISCHIEVOUS
+        else -> SOFT
     }
 
-    /** Déplace les pupilles ('o') dans le blanc de l'œil, sans en sortir. */
+    /** Déplace la pupille et son reflet dans le blanc de l'œil, sans en sortir. */
     fun shiftPupils(grid: Array<CharArray>, dx: Int, dy: Int) {
         if (dx == 0 && dy == 0) return
-        val pupils = ArrayList<Pair<Int, Int>>()
-        for (r in grid.indices) for (k in grid[r].indices) if (grid[r][k] == 'o') pupils += r to k
-        if (pupils.isEmpty()) return
-        val fits = pupils.all { (r, k) ->
+        val cells = ArrayList<Triple<Int, Int, Char>>()
+        for (r in grid.indices) for (k in grid[r].indices) if (grid[r][k] == 'o' || grid[r][k] == '+') cells += Triple(r, k, grid[r][k])
+        if (cells.isEmpty()) return
+        val fits = cells.all { (r, k, _) ->
             val nr = r + dy
             val nk = k + dx
             nr in grid.indices && nk in grid[nr].indices && grid[nr][nk] != '.' && grid[nr][nk] != 'g'
         }
         if (!fits) return
-        for ((r, k) in pupils) grid[r][k] = '#'
-        for ((r, k) in pupils) grid[r + dy][k + dx] = 'o'
+        for ((r, k, _) in cells) grid[r][k] = '#'
+        for ((r, k, ch) in cells) grid[r + dy][k + dx] = ch
     }
 }

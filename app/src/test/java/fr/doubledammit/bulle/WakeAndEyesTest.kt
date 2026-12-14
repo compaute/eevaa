@@ -14,6 +14,7 @@ class WakeAndEyesTest {
         assertEquals("lance YouTube", WakeWord.after("Bulle, lance YouTube"))
         assertEquals("", WakeWord.after("bulle"))
         assertEquals("quelle heure est-il", WakeWord.after("hé Bulle quelle heure est-il"))
+        assertEquals("ouvre Chrome", WakeWord.after("Boule ouvre Chrome"))
         assertNull(WakeWord.after("je regarde une vidéo"))
         assertNotNull(WakeWord.find("Hey BULLE"))
         assertNull(WakeWord.find("bullet points"))
@@ -25,17 +26,21 @@ class WakeAndEyesTest {
         assertEquals(EyeSprites.HAPPY, EyeSprites.forState(BubbleMode.SPEAKING, 1.0, alert = false))
         assertEquals(EyeSprites.ERROR, EyeSprites.forState(BubbleMode.SPEAKING, 1.0, alert = true))
         assertEquals(EyeSprites.CLOSED, EyeSprites.forState(BubbleMode.IDLE, 0.1, alert = false))
-        assertEquals(EyeSprites.MISCHIEVOUS, EyeSprites.forState(BubbleMode.WANDERING, 1.0, alert = false))
+        assertEquals(EyeSprites.SOFT, EyeSprites.forState(BubbleMode.WANDERING, 1.0, alert = false))
     }
 
     @Test
     fun pupillesQuiSuiventLeRegard() {
-        val grid = Array(EyeSprites.MISCHIEVOUS.size) { EyeSprites.MISCHIEVOUS[it].toCharArray() }
+        val grid = Array(EyeSprites.SOFT.size) { EyeSprites.SOFT[it].toCharArray() }
+        fun pupil() = grid.flatMapIndexed { r, row -> row.indices.filter { row[it] == 'o' || row[it] == '+' }.map { r to it } }
+        val before = pupil()
         EyeSprites.shiftPupils(grid, 1, 0)
-        val pupils = grid.flatMapIndexed { r, row -> row.indices.filter { row[it] == 'o' }.map { r to it } }
-        assertEquals(listOf(3 to 5, 3 to 6, 4 to 5, 4 to 6), pupils)
+        assertEquals(before.map { (r, k) -> r to k + 1 }, pupil())
+        assertEquals('+', grid[3][3])
         // Un déplacement qui sortirait du blanc de l'œil est ignoré.
+        val after = pupil()
         EyeSprites.shiftPupils(grid, 0, -3)
-        assertEquals('o', grid[3][5])
+        assertEquals(after, pupil())
     }
+
 }

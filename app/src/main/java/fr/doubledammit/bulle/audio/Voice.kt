@@ -32,7 +32,8 @@ class VoiceInput(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     private var onDevice = false
     private var onDeviceFailed = false
-    private var retried = false
+    private var retries = 0
+    private var lastCancel = 0L
     private var locale = "fr-FR"
     private var listener: Listener? = null
 
@@ -63,8 +64,11 @@ class VoiceInput(private val context: Context) {
         }
         this.locale = locale
         this.listener = listener
-        retried = false
-        begin()
+        retries = 0
+        isListening = true
+        // Relancer juste après une annulation fait échouer le service (erreur 5) : petite pause.
+        val wait = 450 - (android.os.SystemClock.uptimeMillis() - lastCancel)
+        if (wait > 0) main.postDelayed({ if (isListening) begin() }, wait) else begin()
     }
 
     private fun begin() {
@@ -82,7 +86,10 @@ class VoiceInput(private val context: Context) {
 
     /** Arrête l'écoute sans renvoyer de résultat (aucun rappel tardif vers le prochain écouteur). */
     fun stop() {
-        if (isListening) recognizer?.cancel()
+        if (isListening) {
+            recognizer?.cancel()
+            lastCancel = android.os.SystemClock.uptimeMillis()
+        }
         isListening = false
         main.removeCallbacksAndMessages(null)
     }
@@ -118,17 +125,18 @@ class VoiceInput(private val context: Context) {
             isListening = false
             when {
                 error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listener?.onFinal("")
-                // Langue non disponible sur l'appareil : on repasse à la reconnaissance Google en ligne.
-                onDevice && (error == ERROR_LANGUAGE_NOT_SUPPORTED || error == ERROR_LANGUAGE_UNAVAILABLE) -> {
+                // Reconnaissance sur l'appareil indisponible ou instable : on repasse à celle de Google.
+                onDevice && (error == ERROR_LANGUAGE_NOT_SUPPORTED || error == ERROR_LANGUAGE_UNAVAILABLE || error in RETRYABLE) -> {
                     onDeviceFailed = true
                     reset()
                     main.postDelayed({ begin() }, 150)
                 }
                 // Service déconnecté / client / occupé : on recrée le recognizer et on réessaie une fois.
-                !retried && error in RETRYABLE -> {
-                    retried = true
+                retries < 2 && error in RETRYABLE -> {
+                    retries++
                     reset()
-                    main.postDelayed({ begin() }, 350)
+                    isListening = true
+                    main.postDelayed({ begin() }, 500L * retries)
                 }
                 else -> {
                     reset()
@@ -142,7 +150,7 @@ class VoiceInput(private val context: Context) {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Reconnaissance vocale : réseau indisponible."
         SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Micro inaccessible : autorise-le dans l'application."
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Le micro est déjà utilisé par une autre appli."
-        ERROR_SERVER_DISCONNECTED -> "Le service de reconnaissance vocale s'est déconnecté. Réessaie."
+        SpeechRecognizer.ERROR_CLIENT, ERROR_SERVER_DISCONNECTED, 10 -> "Je n'ai pas réussi à t'écouter. Touche-moi pour réessayer."
         else -> "Erreur de reconnaissance vocale ($error)."
     }
 

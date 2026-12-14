@@ -81,7 +81,7 @@ class SwarmRenderer {
         val hc = swarm.cell / 2
         val rows = sprite.size
         val cols = sprite[0].length
-        val gap = 1.0
+        val gap = 2.0
         // Décalage des pupilles selon le regard (un demi-pixel max).
         val px = swarm.lookX.roundToInt().coerceIn(-1, 1)
         val py = swarm.lookY.roundToInt().coerceIn(-1, 1)
@@ -105,11 +105,24 @@ class SwarmRenderer {
         val h = (hc / 2 + 0.3).toFloat()
         for ((x, y, ch) in cells) {
             freePaint.color = when (ch) {
-                'o' -> if (alert) Palette.ALERT else if (swarm.mood == BubbleMode.THINKING) Palette.NEON_GREEN else Palette.METAL_DARK
-                'g' -> if (alert) Palette.ALERT else Palette.NEON_GREEN
-                else -> EYE_WHITE
+                'o' -> if (swarm.mood == BubbleMode.THINKING) Palette.VIOLET_DARK else Palette.METAL_DARK
+                'g' -> Palette.NEON_GREEN
+                else -> if (alert) Palette.ALERT else EYE_WHITE
             }
             canvas.drawRect(x.toFloat() - h, y.toFloat() - h, x.toFloat() + h, y.toFloat() + h, freePaint)
+        }
+        // Petites joues orangées sous les yeux : air doux.
+        if (sprite !== EyeSprites.ERROR) {
+            freePaint.color = Palette.withAlpha(Palette.ORANGE, 0.45)
+            for (side in listOf(-1, 1)) {
+                val bx = swarm.eyeCenterX + side * (cols / 2.0 + gap / 2) * hc
+                val by = swarm.eyeCenterY + (rows / 2.0 + 1) * hc
+                for (d in -1..1) {
+                    val x = Math.round((bx + d * hc) / hc) * hc
+                    val y = Math.round(by / hc) * hc
+                    canvas.drawRect(x.toFloat() - h, y.toFloat() - h, x.toFloat() + h, y.toFloat() + h, freePaint)
+                }
+            }
         }
     }
 
