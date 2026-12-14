@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Corner
@@ -38,7 +39,15 @@ interface BubbleHost {
  * promenade, nappe écrasée, chauffe pendant la réflexion. Commun à la
  * fenêtre flottante et au mode intégré.
  */
-class CompanionController(private val host: BubbleHost, val view: BubbleView) : Choreographer.FrameCallback {
+/**
+ * `touchTarget` : vue qui reçoit les gestes. Dans la bulle flottante, c'est une petite fenêtre
+ * transparente limitée au noyau (voir [touchBox]) pour laisser passer les touchers ailleurs.
+ */
+class CompanionController(
+    private val host: BubbleHost,
+    val view: BubbleView,
+    private val touchTarget: View = view,
+) : Choreographer.FrameCallback {
     private val density = view.resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
 
@@ -126,6 +135,31 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
         running = false
         Choreographer.getInstance().removeFrameCallback(this)
     }
+
+    /** Écran éteint : plus de calcul de position ni d'animation (reprise à l'allumage). */
+    fun pause() {
+        if (!running) return
+        Choreographer.getInstance().removeFrameCallback(this)
+        view.paused = true
+        paused = true
+    }
+
+    fun resume() {
+        if (!paused) return
+        paused = false
+        view.paused = false
+        lastFrame = 0L
+        if (running) Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private var paused = false
+
+    /** Analyse d'écran en cours (cadence pleine). */
+    var scanning = false
+
+    /** Niveau d'économie d'énergie actuel (pour les tests sur l'appareil). */
+    var powerLevel = PowerProfile.Level.FULL
+        private set
 
     // ----------------------------------------------------------- Session
 
@@ -314,7 +348,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             host.onLongPress()
         }
-        view.setOnTouchListener { _, e ->
+        touchTarget.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = e.rawX
@@ -400,7 +434,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
     // ---------------------------------------------------------- Animation
 
     override fun doFrame(frameTimeNanos: Long) {
-        if (!running) return
+        if (!running || paused) return
         val dt = if (lastFrame == 0L) 0.0 else ((frameTimeNanos - lastFrame) / 1e9).coerceIn(0.0, 0.05)
         lastFrame = frameTimeNanos
         if (dt > 0) step(dt)
@@ -501,6 +535,21 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
             peeking = peeking,
             liveliness = liveliness.factor,
         )
+        // Cadence et particules selon l'état : pleine fluidité en interaction, économie au repos / sur le bord.
+        powerLevel = PowerProfile.level(
+            PowerProfile.State(
+                mode = sessionMode,
+                docked = posture is Posture.Docked && !peeking,
+                staticPosture = posture is Posture.Pinned || posture == Posture.Center,
+                idleMs = now - lastInteraction,
+                interacting = dragging,
+                moving = animTo != null || peeking || (wandering && !brain.paused),
+                scanning = scanning,
+                discreet = liveliness.discreet,
+            ),
+        )
+        view.targetFps = powerLevel.fps
+        view.particleBudget = powerLevel.particles
         BubbleMirror.publish(view.visuals)
     }
 

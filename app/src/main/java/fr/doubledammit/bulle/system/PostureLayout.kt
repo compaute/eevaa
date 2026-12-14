@@ -83,3 +83,23 @@ class PostureLayout(
         size, size,
     )
 }
+
+/**
+ * Zone tactile réelle de la bulle (fenêtre transparente séparée) : seule la masse capte les
+ * gestes, les coins vides et les pixels qui débordent laissent passer les touchers vers l'appli
+ * du dessous.
+ *  - tas libre (carré) : le noyau central, ~62 % du côté ;
+ *  - nappe écrasée en haut (bande large) : la moitié centrale de la bande ;
+ *  - repli sur le bord, tête qui dépasse : toute la fenêtre (déjà étroite).
+ */
+fun touchBox(box: Box, size: Int): Box = when {
+    box.w == size && box.h == size -> {
+        val core = (size * 0.62).toInt()
+        Box(box.x + (size - core) / 2, box.y + (size - core) / 2, core, core)
+    }
+    box.w > box.h * 2 -> {
+        val w = box.w / 2
+        Box(box.x + (box.w - w) / 2, box.y, w, box.h)
+    }
+    else -> box
+}

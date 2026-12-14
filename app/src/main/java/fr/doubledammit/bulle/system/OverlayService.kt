@@ -60,6 +60,10 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     private lateinit var wm: WindowManager
     private lateinit var bubble: BubbleView
     private lateinit var bubbleParams: WindowManager.LayoutParams
+
+    /** Fenêtre tactile transparente, limitée à la masse : le reste laisse passer les gestes. */
+    private lateinit var touchView: View
+    private lateinit var touchParams: WindowManager.LayoutParams
     private lateinit var controller: CompanionController
     private lateinit var session: AssistantSession
     private val handler = Handler(Looper.getMainLooper())
@@ -89,13 +93,32 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
+        // La fenêtre visible ne capte aucun toucher (pixels qui débordent, coins vides) ;
+        // une fenêtre transparente au-dessus du noyau reçoit les gestes.
+        bubbleParams.flags = bubbleParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         wm.addView(bubble, bubbleParams)
+        touchView = View(this)
+        touchParams = WindowManager.LayoutParams(
+            dp(80), dp(80), OVERLAY_TYPE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        wm.addView(touchView, touchParams)
 
         session = AssistantSession(this, this)
         session.reload()
-        controller = CompanionController(this, bubble)
+        controller = CompanionController(this, bubble, touchView)
         applySettings()
         controller.start()
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, screenReceiver,
+            android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            },
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         session.setWakeWordActive(true)
     }
 
@@ -108,12 +131,12 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
             }
             ACTION_CAPTURE_GRANTED -> onCaptureGranted(intent)
             ACTION_IMAGE_READY -> {
-                bubble.visibility = View.VISIBLE
+                setBubbleVisibility(View.VISIBLE)
                 val path = intent.getStringExtra(EXTRA_IMAGE_PATH)
                 if (path != null) session.analyzeImage(File(path), intent.getStringExtra(CaptureActivity.EXTRA_QUESTION).orEmpty())
             }
             ACTION_CAPTURE_CANCELLED -> {
-                bubble.visibility = View.VISIBLE
+                setBubbleVisibility(View.VISIBLE)
                 onMode(BubbleMode.IDLE, heavy = false, error = false)
             }
         }
@@ -130,6 +153,8 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         scanView?.let { removeScanWindow(it) }
         showCloseTarget(false, false)
         runCatching { wm.removeView(bubble) }
+        runCatching { wm.removeView(touchView) }
+        runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }
 
@@ -142,6 +167,21 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         controller.setLiveliness(session.settings.liveliness)
         controller.wanderingEnabled = session.settings.wanderingEnabled
         controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
+    }
+
+    private fun setBubbleVisibility(v: Int) {
+        bubble.visibility = v
+        touchView.visibility = v
+    }
+
+    /** Écran éteint : animation en pause (économie) ; l'écoute du mot « Bulle » continue. */
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> controller.pause()
+                Intent.ACTION_SCREEN_ON -> controller.resume()
+            }
+        }
     }
 
     // --------------------------------------------------------- Premier plan
@@ -193,6 +233,12 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         bubbleParams.width = box.w
         bubbleParams.height = box.h
         if (bubble.isAttachedToWindow) wm.updateViewLayout(bubble, bubbleParams)
+        val t = touchBox(box, controller.size)
+        touchParams.x = t.x
+        touchParams.y = t.y
+        touchParams.width = t.w
+        touchParams.height = t.h
+        if (touchView.isAttachedToWindow) wm.updateViewLayout(touchView, touchParams)
     }
 
     override fun showCloseTarget(show: Boolean, active: Boolean) {
@@ -321,8 +367,8 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                     onHide = {
                         hidePanel()
                         session.dismiss()
-                        bubble.visibility = View.GONE
-                        handler.postDelayed({ bubble.visibility = View.VISIBLE }, 5 * 60_000L)
+                        setBubbleVisibility(View.GONE)
+                        handler.postDelayed({ setBubbleVisibility(View.VISIBLE) }, 5 * 60_000L)
                     },
                     onQuit = { stopSelf() },
                 ),
@@ -399,11 +445,15 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         )
         wm.addView(v, p)
         scanView = v
+        controller.scanning = true
     }
 
     private fun removeScanWindow(v: ScanCornersView) {
         runCatching { wm.removeView(v) }
-        if (scanView === v) scanView = null
+        if (scanView === v) {
+            scanView = null
+            controller.scanning = false
+        }
     }
 
     private fun onCaptureGranted(intent: Intent) {
@@ -412,14 +462,14 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         val question = intent.getStringExtra(CaptureActivity.EXTRA_QUESTION).orEmpty()
         if (data == null) {
-            bubble.visibility = View.VISIBLE
+            setBubbleVisibility(View.VISIBLE)
             return
         }
         // Android 14+ : le service doit être de type « mediaProjection » avant d'ouvrir la projection.
         goForeground(withProjection = true)
         val projection = (getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(code, data)
         if (projection == null) {
-            bubble.visibility = View.VISIBLE
+            setBubbleVisibility(View.VISIBLE)
             return
         }
         screen.start(projection) {
@@ -431,13 +481,14 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     }
 
     private fun onCaptured(bitmap: Bitmap?, question: String) {
-        bubble.visibility = View.VISIBLE
+        setBubbleVisibility(View.VISIBLE)
         // Réglage « garder le partage ouvert » désactivé : on referme (accord redemandé la prochaine fois).
         if (!session.settings.keepScreenShare && screen.isActive) {
             screen.stop()
             goForeground(withProjection = false)
         }
         if (bitmap == null) {
+            onScanFailed()
             onReply(Reply("La capture d'écran a échoué.", question, "Bulle", isError = true))
             onMode(BubbleMode.SPEAKING, heavy = false, error = true)
         } else {
@@ -498,7 +549,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         pendingQuestion = question
         hidePanel()
         // La bulle se cache pour ne pas apparaître sur la capture.
-        bubble.visibility = View.INVISIBLE
+        setBubbleVisibility(View.INVISIBLE)
         scanView?.let { removeScanWindow(it) }
         when {
             // 1. Service d'accessibilité activé : aucune fenêtre de confirmation, jamais.
@@ -513,7 +564,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
 
     /** 2. Partage d'écran déjà accordé : capture immédiate ; 3. sinon, accord Android (une fois). */
     private fun captureWithProjection(question: String) {
-        bubble.visibility = View.INVISIBLE
+        setBubbleVisibility(View.INVISIBLE)
         if (screen.isActive) screen.capture { bitmap -> onCaptured(bitmap, question) }
         else CaptureActivity.start(this, CaptureActivity.MODE_SCREEN, question)
     }
@@ -527,6 +578,12 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     override fun onScan(active: Boolean) = showScanWindow(active)
 
     override fun onExpression(expression: Expression) = controller.setExpression(expression)
+
+    override fun onScanFailed() {
+        if (scanView == null) showScanWindow(true)
+        val v = scanView ?: return
+        v.fail { removeScanWindow(v) }
+    }
 
     override fun onFocusZone(zone: Zone?) {
         val v = scanView ?: return

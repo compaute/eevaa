@@ -386,6 +386,9 @@ class FluidSwarm(
      * Effets de l'expression : rebond (enthousiaste), affaissement et lenteur
      * (perplexe), inclinaison (curieux, écoute), calme structuré (concentré).
      */
+    /** Budget de particules 0..1 (économie d'énergie au repos / sur le bord). */
+    var particleBudget = 1.0
+
     /** Intensité d'animation courante (réglage utilisateur). */
     var live = 1.0
         private set
@@ -563,7 +566,8 @@ class FluidSwarm(
 
         // Micro-ondulations : quelques pixels frémissent au bord de la masse en permanence.
         if (scale > 0.7) {
-            repeat(life.shimmerCount(dt, calm)) {
+            // Économie d'énergie : le rythme des frémissements suit le budget de particules.
+            repeat(life.shimmerCount(dt * particleBudget, calm)) {
                 val a = rng.nextDouble() * PI2
                 val r = rad * (0.82 + rng.nextDouble() * 0.18)
                 val sp = radius * (0.15 + rng.nextDouble() * 0.2)
@@ -580,7 +584,7 @@ class FluidSwarm(
         // Pixels qui se détachent du bord puis retombent dans le tas.
         detachTimer -= dt
         if (detachTimer <= 0) {
-            detachTimer = if (v.mode == BubbleMode.LISTENING) 0.12 else 0.35 + rng.nextDouble() * 0.4
+            detachTimer = (if (v.mode == BubbleMode.LISTENING) 0.12 else 0.35 + rng.nextDouble() * 0.4) / particleBudget.coerceIn(0.2, 1.0)
             val a = rng.nextDouble() * PI2
             val sp = radius * (0.5 + rng.nextDouble() * 0.8 + level * 1.5)
             pixels += SwarmPixel(

@@ -525,6 +525,12 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
 
     override fun onExpression(expression: Expression) = controller.setExpression(expression)
 
+    override fun onScanFailed() {
+        if (scanView == null) onScan(true)
+        val v = scanView ?: return
+        v.fail { removeScan(v) }
+    }
+
     /** Dans l'appli, seules les images importées sont analysées : convergence vers le tas. */
     override fun onFocusZone(zone: Zone?) {
         val v = scanView ?: return

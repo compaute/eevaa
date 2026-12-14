@@ -6,6 +6,7 @@ import android.view.Choreographer
 import android.view.View
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Visuals
+import kotlin.math.min
 
 /**
  * Vue animée (60 FPS via Choreographer) du tas de pixels liquide.
@@ -40,13 +41,41 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
         super.onDetachedFromWindow()
     }
 
+    /** Cadence visée (i/s) : 60 en interaction, moins au repos (voir PowerProfile). */
+    var targetFps = 60
+
+    /** Budget de particules 0..1 (économie d'énergie). */
+    var particleBudget: Double
+        get() = swarm.particleBudget
+        set(value) {
+            swarm.particleBudget = value
+        }
+
+    /** Écran éteint : plus aucune image calculée ni dessinée. */
+    var paused = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value && running) {
+                lastFrameNanos = 0L
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+
+    private var pendingDt = 0.0
+
     override fun doFrame(frameTimeNanos: Long) {
-        if (!running) return
+        if (!running || paused) return
         val dt = if (lastFrameNanos == 0L) 0.0 else ((frameTimeNanos - lastFrameNanos) / 1e9).coerceIn(0.0, 0.05)
         lastFrameNanos = frameTimeNanos
-        swarm.bandHalfWidth = width / 2.0
-        swarm.update(dt, visuals)
-        invalidate()
+        pendingDt += dt
+        // Cadence réduite : on n'anime et ne redessine qu'une image sur plusieurs (le temps est cumulé).
+        if (pendingDt >= 1.0 / targetFps - 0.002 || dt == 0.0) {
+            swarm.bandHalfWidth = width / 2.0
+            swarm.update(min(pendingDt, 0.1), visuals)
+            pendingDt = 0.0
+            invalidate()
+        }
         Choreographer.getInstance().postFrameCallback(this)
     }
 

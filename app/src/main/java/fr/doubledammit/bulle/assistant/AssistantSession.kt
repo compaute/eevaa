@@ -74,6 +74,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
          */
         fun onFocusZone(zone: Zone?)
 
+        /** Analyse d'image ou capture en échec : onde d'alerte rouge, puis fin de l'effet. */
+        fun onScanFailed()
+
         /** Lance l'appli nommée ; renvoie son nom affiché, ou null si introuvable. */
         fun onLaunchApp(name: String): String?
 
@@ -533,7 +536,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
                         ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                     }
                 }.onFailure { e ->
-                    ui.onScan(false)
+                    if (image != null) ui.onScanFailed() else ui.onScan(false)
                     ui.onExpression(Expression.UNSURE)
                     setReply(Reply("${client.label} : ${e.message}", question, client.label, isError = true, imagePath = imagePath))
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = true)

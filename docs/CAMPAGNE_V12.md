@@ -7,8 +7,10 @@ correction max par lot, passe de nettoyage finale.
 ## Progression
 - [x] Lot A — routeur local d'expressivité, ton unifié (protocole + ALERT), réglages intensité /
       taquin / discret (paramètres, menu rapide, voix)
-- [ ] Lot B — cadence / batterie, pass-through tactile, fallbacks vision
+- [x] Lot B — cadence / batterie (PowerProfile, pause écran éteint), pass-through tactile (fenêtre
+      limitée au noyau), onde radar et onde d'échec du scan
 - [ ] Lot C — catalogue des 50 animations, bord caché, plein écran, garde-fous GitHub
 - [ ] Nettoyage + vérification finale
 
 ## Journal CI
+- Lot A (4937779) : tests + APK OK, 1er essai.

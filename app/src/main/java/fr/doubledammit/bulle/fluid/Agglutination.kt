@@ -21,7 +21,7 @@ import fr.doubledammit.bulle.core.Zone
  * Sans zone connue, la convergence se fait en anneau autour du puits.
  */
 class Agglutination(private val rng: Random = Random.Default) {
-    enum class Phase { ABSORB, GATHER, HOLD, RELEASE, DONE }
+    enum class Phase { ABSORB, GATHER, HOLD, RELEASE, FAIL, DONE }
 
     class Grain(var x: Double, var y: Double, val tone: Int) {
         var vx = 0.0
@@ -83,6 +83,26 @@ class Agglutination(private val rng: Random = Random.Default) {
         grains.forEachIndexed { i, g -> g.slot = i.toDouble() / n }
     }
 
+    /** Avancement de l'onde d'échec 0..1 (0 hors échec). */
+    val failProgress get() = if (phase == Phase.FAIL) (phaseTime / FAIL_S).coerceIn(0.0, 1.0) else 0.0
+
+    /** Échec (capture, recherche, appel d'API) : bref contour rouge, les pixels se dispersent et s'éteignent. */
+    fun fail() {
+        if (phase == Phase.DONE) return
+        phase = Phase.FAIL
+        phaseTime = 0.0
+    }
+
+    /**
+     * Onde radar pendant l'analyse (recherche visuelle / lecture du texte) : rayon courant
+     * (px) et intensité 0..1, ou null hors analyse.
+     */
+    fun radar(): Pair<Double, Double>? {
+        if (phase != Phase.ABSORB) return null
+        val u = (time % RADAR_S) / RADAR_S
+        return u * hypot(screenW, screenH) * 0.6 to (1 - u)
+    }
+
     /** Fin de l'analyse sans cible : les pixels se redéploient vers le tas. */
     fun release() {
         if (phase == Phase.DONE) return
@@ -107,6 +127,10 @@ class Agglutination(private val rng: Random = Random.Default) {
             }
             Phase.HOLD -> if (phaseTime >= HOLD_S) release()
             Phase.RELEASE -> if (phaseTime >= RELEASE_S || grains.isEmpty()) {
+                phase = Phase.DONE
+                grains.clear()
+            }
+            Phase.FAIL -> if (phaseTime >= FAIL_S) {
                 phase = Phase.DONE
                 grains.clear()
             }
@@ -136,6 +160,7 @@ class Agglutination(private val rng: Random = Random.Default) {
             val fadeIn = min(1.0, g.alpha + dt * 3)
             g.alpha = when (phase) {
                 Phase.RELEASE -> min(fadeIn, max(0.0, 1 - phaseTime / RELEASE_S))
+                Phase.FAIL -> min(fadeIn, max(0.0, 1 - phaseTime / FAIL_S))
                 else -> fadeIn
             }
             val dSink = hypot(g.x - sinkX, g.y - sinkY)
@@ -149,6 +174,14 @@ class Agglutination(private val rng: Random = Random.Default) {
             Phase.ABSORB, Phase.RELEASE, Phase.DONE -> {
                 g.tx = sinkX
                 g.ty = sinkY
+            }
+            Phase.FAIL -> {
+                // Les pixels s'écartent du tas, comme repoussés, puis s'éteignent.
+                val dx = g.x - sinkX
+                val dy = g.y - sinkY
+                val d = hypot(dx, dy).coerceAtLeast(1.0)
+                g.tx = g.x + dx / d * cell * 6
+                g.ty = g.y + dy / d * cell * 6
             }
             Phase.GATHER, Phase.HOLD -> {
                 val z = target ?: return
@@ -218,5 +251,7 @@ class Agglutination(private val rng: Random = Random.Default) {
         const val GATHER_S = 0.8
         const val HOLD_S = 1.6
         const val RELEASE_S = 0.9
+        const val FAIL_S = 0.8
+        const val RADAR_S = 1.6
     }
 }
