@@ -32,6 +32,8 @@ import fr.doubledammit.bulle.command.FollowUp
 import fr.doubledammit.bulle.improve.SelfImprove
 import fr.doubledammit.bulle.BuildConfig
 import android.os.Build
+import fr.doubledammit.bulle.core.Intensity
+import fr.doubledammit.bulle.core.Liveliness
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -74,6 +76,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
         /** Lance l'appli nommée ; renvoie son nom affiché, ou null si introuvable. */
         fun onLaunchApp(name: String): String?
+
+        /** Réglages d'expressivité changés (paramètres, menu rapide ou commande vocale). */
+        fun onLiveliness(liveliness: Liveliness)
 
         /** Ouvre une page web (demande d'amélioration GitHub pré-remplie). */
         fun onOpenUrl(url: String)
@@ -164,6 +169,17 @@ class AssistantSession(context: Context, private val ui: Ui) {
     fun setWandering(enabled: Boolean) {
         settings = settings.copy(wanderingEnabled = enabled)
         store.save(settings)
+    }
+
+    /** Applique et enregistre des réglages d'expressivité (null = inchangé). */
+    fun setLiveliness(intensity: Intensity? = null, discreet: Boolean? = null, teasing: Boolean? = null) {
+        settings = settings.copy(
+            intensity = intensity ?: settings.intensity,
+            discreet = discreet ?: settings.discreet,
+            teasingEyes = teasing ?: settings.teasingEyes,
+        )
+        store.save(settings)
+        ui.onLiveliness(settings.liveliness)
     }
 
     // ------------------------------------------------------ Mot « Bulle »
@@ -349,6 +365,11 @@ class AssistantSession(context: Context, private val ui: Ui) {
                 confirm("J'ouvre $label.")
             }
             is Command.Improve -> requestImprovement(cmd.request)
+            is Command.SetLiveliness -> {
+                setLiveliness(cmd.intensity, cmd.discreet, cmd.teasing)
+                ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                confirm(cmd.confirmation)
+            }
             is Command.Ask -> return false
         }
         return true

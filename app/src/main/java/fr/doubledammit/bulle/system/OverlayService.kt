@@ -38,6 +38,7 @@ import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
 import fr.doubledammit.bulle.core.Zone
 import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.Liveliness
 import android.graphics.Bitmap
 import android.graphics.RectF
 import fr.doubledammit.bulle.ui.LockScreenActivity
@@ -138,6 +139,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     }
 
     private fun applySettings() {
+        controller.setLiveliness(session.settings.liveliness)
         controller.wanderingEnabled = session.settings.wanderingEnabled
         controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
     }
@@ -298,6 +300,15 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                     onLastReply = {
                         hidePanel()
                         session.showLastReply()
+                    },
+                    liveliness = session.settings.liveliness,
+                    onCycleIntensity = {
+                        hidePanel()
+                        session.setLiveliness(intensity = session.settings.intensity.next(), discreet = false)
+                    },
+                    onToggleDiscreet = {
+                        hidePanel()
+                        session.setLiveliness(discreet = !session.settings.discreet)
                     },
                     onDock = {
                         hidePanel()
@@ -532,6 +543,8 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         // La bulle vient se placer à côté de ce qu'elle regarde (et y revient ensuite à sa place).
         rect?.let { controller.visit(Box(it.left.toInt(), it.top.toInt(), it.width().toInt(), it.height().toInt())) }
     }
+
+    override fun onLiveliness(liveliness: Liveliness) = controller.setLiveliness(liveliness)
 
     override fun onOpenUrl(url: String) {
         hidePanel()

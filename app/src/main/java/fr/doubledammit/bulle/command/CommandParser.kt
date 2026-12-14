@@ -1,6 +1,7 @@
 package fr.doubledammit.bulle.command
 
 import fr.doubledammit.bulle.core.Corner
+import fr.doubledammit.bulle.core.Intensity
 import fr.doubledammit.bulle.core.Posture
 import java.text.Normalizer
 
@@ -11,6 +12,14 @@ sealed interface Command {
     data class PickImage(val question: String) : Command
     data class LaunchApp(val appName: String) : Command
     data class Ask(val text: String) : Command
+
+    /** Intensité d'animation, mode discret, regards taquins (null = inchangé). Instantané, sans IA. */
+    data class SetLiveliness(
+        val intensity: Intensity? = null,
+        val discreet: Boolean? = null,
+        val teasing: Boolean? = null,
+        val confirmation: String,
+    ) : Command
 
     /** « Améliore-toi : … » : demande d'amélioration envoyée au dépôt GitHub (voir `improve/`). */
     data class Improve(val request: String) : Command
@@ -35,6 +44,7 @@ object CommandParser {
         val t = normalize(raw)
         if (t.isEmpty()) return Command.Ask(raw)
         improve.find(raw)?.let { return Command.Improve(it.groupValues[1].trim()) }
+        if (t.length <= MAX_POSTURE_LENGTH) liveliness(t)?.let { return it }
         if (t.length <= MAX_POSTURE_LENGTH) posture(t)?.let { return it }
         if (t.length <= MAX_VISUAL_LENGTH) visual(t, raw)?.let { return it }
         if (t.length <= MAX_POSTURE_LENGTH) launchApp(t)?.let { return it }
@@ -46,6 +56,23 @@ object CommandParser {
             "propose une am[ée]lioration)\\s*[:,.-]?\\s*(.*)$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
+
+    /** Mode discret, calme, hyper-vivant, regards taquins : réglages d'expressivité à la voix. */
+    private fun liveliness(t: String): Command.SetLiveliness? = when {
+        has(t, "\\b(fin du|quitte le|sors du|arrete le|desactive le) mode discret\\b|\\b(reviens|redeviens|repasse) (a la )?normale?\\b|^mode normal$|^mode standard$") ->
+            Command.SetLiveliness(Intensity.STANDARD, discreet = false, confirmation = "Je redeviens moi-même.")
+        has(t, "\\bmode discret\\b|\\b(sois|fais toi|reste) discrete?\\b|\\bmode concentration\\b|\\bdiscretion\\b") ->
+            Command.SetLiveliness(discreet = true, confirmation = "Mode discret : je me fais toute petite.")
+        has(t, "\\b(calme toi|mode calme|moins d animations?|arrete de gigoter|bouge moins|sois calme)\\b") ->
+            Command.SetLiveliness(Intensity.CALM, discreet = false, confirmation = "D'accord, je me calme.")
+        has(t, "\\b(mode hyper|hyper vivante?|plus d animations?|sois plus vivante?|lache toi|plus vivante?)\\b") ->
+            Command.SetLiveliness(Intensity.HYPER, discreet = false, confirmation = "Youpi, je me lâche !")
+        has(t, "\\b(arrete de me taquiner|ne me taquine plus|plus de (regards? )?taquins?|arrete les regards? en biais)\\b") ->
+            Command.SetLiveliness(teasing = false, confirmation = "Promis, plus de regards taquins.")
+        has(t, "\\b(tu peux me taquiner|taquine moi|regards? taquins? (actives?|on))\\b") ->
+            Command.SetLiveliness(teasing = true, confirmation = "Ah, tu vas voir…")
+        else -> null
+    }
 
     private fun has(t: String, pattern: String) = Regex(pattern).containsMatchIn(t)
 

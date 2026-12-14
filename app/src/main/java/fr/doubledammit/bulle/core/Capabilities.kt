@@ -21,6 +21,7 @@ object Capabilities {
         Capability("Se promener sur l'écran", "« promène-toi » ; elle part aussi seule après un moment sans interaction"),
         Capability("Confier le code et les analyses complexes à Claude", "demande du code ou un débogage, ou le bouton « Envoyer à Claude »"),
         Capability("Lire ses réponses à voix haute avec une voix naturelle", "voix IA Gemini, intonation selon l'émotion ; réglable dans les paramètres"),
+        Capability("Régler son animation", "« calme-toi », « lâche-toi » (hyper-vivante), « mode discret », « reviens à la normale », « arrête de me taquiner » ; aussi dans le menu et les paramètres"),
         Capability("Changer de personnalité", "dans les paramètres : espiègle, douce ou sobre, plus des traits au choix"),
         Capability("Demander sa propre amélioration", "« améliore-toi : <idée> » crée une demande sur GitHub, préparée sur une branche à part et validée par toi"),
         Capability("Se mettre à jour", "l'appli propose les nouvelles versions publiées sur GitHub"),

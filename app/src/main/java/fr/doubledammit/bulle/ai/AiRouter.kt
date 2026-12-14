@@ -74,7 +74,7 @@ object Prompts {
         "Ensuite (après l'éventuelle ligne ACTION), écris TOUJOURS une ligne « TON: <mot> » qui décrit le ton " +
         "de ta réponse, avec un seul de ces mots : taquin (ironique, provocateur, malicieux), appuye (tu regardes " +
         "la personne droit dans les yeux pour insister ou répondre sérieusement en face), enthousiaste, curieux, " +
-        "concentre, perplexe (tu ne sais pas, tu es désolée), neutre. Cette ligne pilote tes yeux : elle n'est ni " +
+        "concentre, perplexe (tu ne sais pas, tu es désolée), alerte (vrai problème ou danger à signaler), neutre. Cette ligne pilote tes yeux : elle n'est ni " +
         "affichée ni lue."
 
     /** Question posée à la voix : la réponse sera dite, pas lue. */

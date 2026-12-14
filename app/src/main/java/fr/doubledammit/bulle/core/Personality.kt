@@ -54,6 +54,7 @@ fun voiceStyle(p: Personality, expression: Expression): String {
         Expression.UNSURE -> "hésitante, un peu désolée, plus lente"
         Expression.TEASING -> "taquine et malicieuse, un brin ironique, avec un petit rire dans la voix"
         Expression.INTENT -> "posée et appuyée, en regardant la personne droit dans les yeux, sérieuse et chaleureuse"
+        Expression.ALERT -> "sérieuse et un peu pressante, pour prévenir d'un vrai problème, sans panique"
         Expression.NEUTRAL -> "naturelle et détendue"
     }
     return "${p.voiceStyle} ; ici : $mood. Langue : français de France."

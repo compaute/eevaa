@@ -30,6 +30,7 @@ import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
 import fr.doubledammit.bulle.core.Zone
 import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.Liveliness
 import android.graphics.RectF
 import fr.doubledammit.bulle.system.AppLauncher
 import fr.doubledammit.bulle.system.Box
@@ -98,6 +99,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     override fun onResume() {
         super.onResume()
         session.reload()
+        controller.setLiveliness(session.settings.liveliness)
         controller.wanderingEnabled = session.settings.wanderingEnabled
         controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
         refreshOverlayState()
@@ -395,6 +397,15 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
                         panelBox.removeAllViews()
                         session.showLastReply()
                     },
+                    liveliness = session.settings.liveliness,
+                    onCycleIntensity = {
+                        panelBox.removeAllViews()
+                        session.setLiveliness(intensity = session.settings.intensity.next(), discreet = false)
+                    },
+                    onToggleDiscreet = {
+                        panelBox.removeAllViews()
+                        session.setLiveliness(discreet = !session.settings.discreet)
+                    },
                     onDock = {
                         panelBox.removeAllViews()
                         controller.applyPosture(Posture.Docked(controller.box.centerX < layer.width / 2))
@@ -539,6 +550,8 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         root.getLocationOnScreen(r)
         return floatArrayOf(b[0] - r[0] + bubble.width / 2f, b[1] - r[1] + bubble.height / 2f)
     }
+
+    override fun onLiveliness(liveliness: Liveliness) = controller.setLiveliness(liveliness)
 
     override fun onOpenUrl(url: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

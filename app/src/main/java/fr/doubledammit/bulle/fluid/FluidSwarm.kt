@@ -251,6 +251,7 @@ class FluidSwarm(
         // Entrée progressive (≈ 0,3 s), sortie plus douce (≈ 0,6 s).
         lock += ((if (lockWanted) 1.0 else 0.0) - lock) * (1 - exp(-dt * if (lockWanted) 7.0 else 3.5))
         updateTease(dt)
+        life.vivacity = live
         life.update(dt, calm, lock)
         eyeOpen = min(life.openLeft, life.openRight)
         // Clin d'œil quand la tête dépasse du bord (« coucou »).
@@ -385,7 +386,12 @@ class FluidSwarm(
      * Effets de l'expression : rebond (enthousiaste), affaissement et lenteur
      * (perplexe), inclinaison (curieux, écoute), calme structuré (concentré).
      */
+    /** Intensité d'animation courante (réglage utilisateur). */
+    var live = 1.0
+        private set
+
     private fun updateExpression(dt: Double, v: Visuals) {
+        live = v.liveliness.coerceIn(0.2, 1.6)
         expression = when {
             v.mode == BubbleMode.LISTENING && v.expression == Expression.NEUTRAL -> Expression.CURIOUS
             else -> v.expression
@@ -440,7 +446,7 @@ class FluidSwarm(
     /** Sursaut nerveux + quelques pixels qui glissent du côté du regard. */
     private fun tease() {
         val rad = radius * scale
-        jolt = rad * 0.12
+        jolt = rad * 0.12 * live
         repeat(6) { i ->
             val y = (rng.nextDouble() - 0.5) * rad * 0.8
             pixels += SwarmPixel(
@@ -507,7 +513,7 @@ class FluidSwarm(
             var tx = 0.0
             var ty = 0.0
             if (i > 0) {
-                val wobble = agitation * (sin(time * 2.3 * b.speed + b.phase) + 0.6 * sin(time * 5.1 + b.phase * 2))
+                val wobble = agitation * live * (sin(time * 2.3 * b.speed + b.phase) + 0.6 * sin(time * 5.1 + b.phase * 2))
                 val reach = 1 + b.reachAmp * sin(time * 0.9 * b.speed + b.phase * 1.7)
                 val dist = b.anchorDist * (1 - 0.35 * vortex) * (1 + wobble) * reach * rad
                 val a = b.anchorAngle + angle * b.speed * (1 + vortex) + 0.4 * sin(time * 0.7 * b.speed + b.phase)
@@ -626,7 +632,7 @@ class FluidSwarm(
                     expressionTimer = 1.1
                     ring(8, radius * 0.35, PixelTone.ENERGY, 0.45, rad * 0.9)
                 }
-                Expression.FOCUSED, Expression.NEUTRAL, Expression.TEASING -> expressionTimer = 0.5
+                Expression.FOCUSED, Expression.NEUTRAL, Expression.TEASING, Expression.ALERT -> expressionTimer = 0.5
             }
         }
 

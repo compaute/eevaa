@@ -55,6 +55,23 @@ enum class Expression(val label: String) {
 
     /** « Je te regarde » : regard fixe et appuyé, pour insister ou répondre en face. */
     INTENT("Je te regarde"),
+
+    /** Alerte / vrai problème : pulsation rouge #FF003C, yeux en croix. */
+    ALERT("Alerte"),
+    ;
+
+    /** Nom dans le protocole de ton (spécification V1.2). */
+    val protocolName
+        get() = when (this) {
+            NEUTRAL -> "NEUTRAL"
+            CURIOUS -> "CURIOUS"
+            HAPPY -> "ENTHUSIASTIC"
+            FOCUSED -> "TECHNICAL_FOCUS"
+            UNSURE -> "PERPLEXE_TRISTE"
+            TEASING -> "RANJOUER_TAQUIN"
+            INTENT -> "GAZE_LOCK"
+            ALERT -> "ALERT_ERROR"
+        }
 }
 
 /** Paramètres visuels instantanés consommés par le moteur de fluide. */
@@ -72,6 +89,8 @@ data class Visuals(
     val peeking: Boolean = false,
     /** Regard verrouillé sur l'utilisateur (« je te regarde »), en plus des cas automatiques. */
     val gazeLock: Boolean = false,
+    /** Intensité d'animation (voir [Liveliness.factor]) : 0,3 discret … 1,45 hyper-vivant. */
+    val liveliness: Double = 1.0,
 )
 
 /** Rectangle (px écran, ou fraction 0..1 de l'image analysée). */

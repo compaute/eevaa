@@ -11,6 +11,7 @@ import android.view.ViewConfiguration
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Corner
 import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.Liveliness
 import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.core.Visuals
 import fr.doubledammit.bulle.fluid.BubbleView
@@ -79,6 +80,16 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
 
     private var expression = Expression.NEUTRAL
     private var expressionUntil = 0L
+
+    /** Expressivité choisie (intensité, regards taquins, mode discret). */
+    var liveliness = Liveliness()
+        private set
+
+    fun setLiveliness(l: Liveliness) {
+        liveliness = l
+        // Mode discret : elle arrête de se promener et reste à sa place.
+        if (!l.wanderAllowed && wandering && posture != Posture.Wander) wandering = false
+    }
     var wanderingEnabled = true
     var wanderDelayMs = 120_000L
     private var lastInteraction = SystemClock.uptimeMillis()
@@ -152,7 +163,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
 
     /** Ton de la réponse : gardé pendant la réponse puis quelques secondes. */
     fun setExpression(e: Expression) {
-        expression = e
+        expression = liveliness.filter(e)
         expressionUntil = SystemClock.uptimeMillis() + 3000
     }
 
@@ -402,7 +413,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
 
         // Chauffe : vert → orange (réflexion) → rouge (tâche lourde / erreur).
         val heatTarget = when {
-            error -> 1.0
+            error || expression == Expression.ALERT -> 1.0
             sessionMode == BubbleMode.THINKING -> if (heavy) 1.0 else 0.45
             else -> 0.0
         }
@@ -410,7 +421,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
 
         val now = SystemClock.uptimeMillis()
         val canWander = sessionMode == BubbleMode.IDLE && animTo == null && !dragging &&
-            (posture == Posture.Wander || (posture == Posture.Free && wanderingEnabled && now - lastInteraction >= wanderDelayMs))
+            (posture == Posture.Wander || (posture == Posture.Free && wanderingEnabled && liveliness.wanderAllowed && now - lastInteraction >= wanderDelayMs))
         if (canWander && !wandering) {
             wandering = true
             brain.reset(fx, fy)
@@ -488,6 +499,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
             gazeX = gazeX,
             gazeY = gazeY,
             peeking = peeking,
+            liveliness = liveliness.factor,
         )
         BubbleMirror.publish(view.visuals)
     }

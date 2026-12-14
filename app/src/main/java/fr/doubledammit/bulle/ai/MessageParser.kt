@@ -19,7 +19,7 @@ object MessageParser {
         setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE),
     )
     private val anyZoneLine = Regex("^\\s*ZONE\\s*:.*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
-    private val toneLine = Regex("^\\s*TON\\s*:\\s*([\\p{L}-]+).*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+    private val toneLine = Regex("^\\s*TON\\s*:\\s*([\\p{L}_-]+).*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
     private val actionLine = Regex("^\\s*ACTION\\s*:\\s*(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
 
     /** Ordre détecté par l'IA (ligne « ACTION: … »), à exécuter par l'appli. */
@@ -64,14 +64,17 @@ object MessageParser {
     /** Ton annoncé par l'IA (ligne « TON: taquin »…), null si absent ou inconnu. */
     fun tone(reply: String): Expression? {
         val word = toneLine.find(reply)?.groupValues?.get(1) ?: return null
-        return when (CommandParser.normalize(word)) {
-            "taquin", "taquine", "ironique", "provocateur", "provocatrice", "malicieux", "malicieuse", "ranjouer" -> Expression.TEASING
-            "appuye", "appuyee", "serieux", "serieuse", "regard", "insistant" -> Expression.INTENT
-            "enthousiaste", "joyeux", "joyeuse", "content", "contente" -> Expression.HAPPY
-            "curieux", "curieuse", "intrigue", "intriguee" -> Expression.CURIOUS
-            "concentre", "concentree", "technique" -> Expression.FOCUSED
-            "perplexe", "triste", "incertain", "incertaine", "desole", "desolee" -> Expression.UNSURE
-            "neutre" -> Expression.NEUTRAL
+        // normalize() remplace « _ » et « - » par des espaces : on les remet pour les noms du protocole.
+        return when (CommandParser.normalize(word).replace(' ', '_')) {
+            "taquin", "taquine", "ironique", "provocateur", "provocatrice", "malicieux", "malicieuse", "ranjouer",
+            "ranjouer_taquin", "teasing" -> Expression.TEASING
+            "appuye", "appuyee", "serieux", "serieuse", "regard", "insistant", "gaze_lock", "intent" -> Expression.INTENT
+            "enthousiaste", "joyeux", "joyeuse", "content", "contente", "enthusiastic" -> Expression.HAPPY
+            "curieux", "curieuse", "intrigue", "intriguee", "curious" -> Expression.CURIOUS
+            "concentre", "concentree", "technique", "technical_focus", "technical" -> Expression.FOCUSED
+            "perplexe", "triste", "incertain", "incertaine", "desole", "desolee", "perplexe_triste" -> Expression.UNSURE
+            "alerte", "alert", "alert_error", "erreur", "danger" -> Expression.ALERT
+            "neutre", "neutral" -> Expression.NEUTRAL
             else -> null
         }
     }

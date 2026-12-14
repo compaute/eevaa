@@ -27,6 +27,7 @@ import fr.doubledammit.bulle.core.MainProvider
 import fr.doubledammit.bulle.core.Palette
 import fr.doubledammit.bulle.core.voiceStyle
 import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.Intensity
 import fr.doubledammit.bulle.core.Personality
 import fr.doubledammit.bulle.core.SettingsStore
 import fr.doubledammit.bulle.system.OverlayService
@@ -131,6 +132,27 @@ class SettingsActivity : Activity() {
         col.addView(custom)
         fun chosenPersonality() = Personality.entries.firstOrNull { personalityButtons.getValue(it).id == personalities.checkedRadioButtonId }
             ?: Personality.DEFAULT
+
+        col.addView(Ui.title(this, "Animation et expressivité"))
+        val intensities = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val intensityButtons = Intensity.entries.associateWith { i ->
+            RadioButton(this).apply {
+                text = i.label
+                setTextColor(Palette.TEXT)
+                id = 200 + i.ordinal
+                intensities.addView(this)
+            }
+        }
+        intensities.check(intensityButtons.getValue(s.intensity).id)
+        col.addView(intensities)
+        val teasingEyes = switch("Réactions taquines des yeux (regard en biais, œil plissé)", s.teasingEyes)
+        val discreet = switch(
+            "Mode discret / concentration : mouvements réduits, pas de promenade ni de regards taquins, animation économe",
+            s.discreet,
+        )
+        col.addView(teasingEyes)
+        col.addView(discreet)
+        col.addView(Ui.text(this, "À la voix aussi : « calme-toi », « mode discret », « reviens à la normale », « lâche-toi ».", 12f, Palette.TEXT_DIM))
 
         col.addView(Ui.title(this, "Voix naturelle (IA)"))
         val natural = switch("Voix naturelle Gemini (plus humaine, intonation selon l'émotion ; utilise la clé Gemini, en ligne)", s.naturalVoice)
@@ -305,6 +327,11 @@ class SettingsActivity : Activity() {
                     keepScreenShare = keepShare.isChecked,
                     lockScreenWake = lockWake.isChecked,
                     muteMicBeep = muteBeep.isChecked,
+                    intensity = Intensity.entries.firstOrNull { intensityButtons.getValue(it).id == intensities.checkedRadioButtonId }
+                        ?: Intensity.STANDARD,
+                    teasingEyes = teasingEyes.isChecked,
+                    discreet = discreet.isChecked,
+                    showAnimationIds = s.showAnimationIds,
                     androidVoiceFallback = androidFallback.isChecked,
                 ),
             )

@@ -16,6 +16,7 @@ import android.widget.ScrollView
 import fr.doubledammit.bulle.ai.MessageParser
 import fr.doubledammit.bulle.ai.Segment
 import fr.doubledammit.bulle.assistant.Reply
+import fr.doubledammit.bulle.core.Liveliness
 import fr.doubledammit.bulle.core.Palette
 
 /** Actions de la fenêtre de réponse. */
@@ -36,6 +37,10 @@ class MenuActions(
     val onPickImage: () -> Unit,
     val onDock: () -> Unit,
     val onLastReply: () -> Unit,
+    /** Expressivité : intensité actuelle, mode discret (menu rapide). */
+    val liveliness: Liveliness,
+    val onCycleIntensity: () -> Unit,
+    val onToggleDiscreet: () -> Unit,
     val onSquash: () -> Unit,
     val onHide: () -> Unit,
     val onQuit: () -> Unit,
@@ -133,6 +138,11 @@ object Panels {
         item(if (wanderingEnabled) "Mode Promenade : activé" else "Mode Promenade : désactivé") { a.onToggleWandering(!wanderingEnabled) }
         item("Saisie texte", action = a.onTextInput)
         item("Dernière réponse", action = a.onLastReply)
+        item("Animation : ${a.liveliness.intensity.label} (changer)", action = a.onCycleIntensity)
+        item(
+            if (a.liveliness.discreet) "Mode discret : activé" else "Mode discret : désactivé",
+            if (a.liveliness.discreet) Palette.NEON_GREEN else Palette.TEXT, a.onToggleDiscreet,
+        )
         item("Capture d'écran et analyse", Palette.NEON_GREEN, a.onCaptureScreen)
         item("Importer une image", Palette.NEON_GREEN, a.onPickImage)
         item("Replier sur le bord", action = a.onDock)

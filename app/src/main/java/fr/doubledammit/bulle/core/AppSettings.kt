@@ -38,7 +38,15 @@ data class AppSettings(
     val muteMicBeep: Boolean = true,
     /** Si la voix IA échoue malgré les réessais : voix Android (true) ou texte affiché (false, par défaut). */
     val androidVoiceFallback: Boolean = false,
+    /** Expressivité : intensité, regards taquins, mode discret. */
+    val intensity: Intensity = Intensity.STANDARD,
+    val teasingEyes: Boolean = true,
+    val discreet: Boolean = false,
+    /** Affiche les numéros des animations actives sous la bulle (vérification sur l'appareil). */
+    val showAnimationIds: Boolean = false,
 ) {
+    val liveliness get() = Liveliness(intensity, teasingEyes, discreet)
+
     companion object {
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -120,6 +128,10 @@ class SettingsStore(context: Context) {
             lockScreenWake = prefs.getBoolean("lockScreenWake", d.lockScreenWake),
             muteMicBeep = prefs.getBoolean("muteMicBeep", d.muteMicBeep),
             androidVoiceFallback = prefs.getBoolean("androidVoiceFallback", d.androidVoiceFallback),
+            intensity = Intensity.of(prefs.getString("intensity", null)),
+            teasingEyes = prefs.getBoolean("teasingEyes", d.teasingEyes),
+            discreet = prefs.getBoolean("discreet", d.discreet),
+            showAnimationIds = prefs.getBoolean("showAnimationIds", d.showAnimationIds),
         )
     }
 
@@ -148,6 +160,10 @@ class SettingsStore(context: Context) {
             .putBoolean("lockScreenWake", s.lockScreenWake)
             .putBoolean("muteMicBeep", s.muteMicBeep)
             .putBoolean("androidVoiceFallback", s.androidVoiceFallback)
+            .putString("intensity", s.intensity.name)
+            .putBoolean("teasingEyes", s.teasingEyes)
+            .putBoolean("discreet", s.discreet)
+            .putBoolean("showAnimationIds", s.showAnimationIds)
             .apply()
     }
 

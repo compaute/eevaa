@@ -56,12 +56,15 @@ class MicroLife(private val rng: Random) {
      * `calm` 0..1 : 1 au repos (respiration ample, coups d'œil fréquents),
      * plus bas pendant l'écoute ou la réflexion.
      */
+    /** Vivacité (intensité d'animation) : 0,3 discret … 1,45 hyper-vivant. */
+    var vivacity = 1.0
+
     fun update(dt: Double, calm: Double, lock: Double = 0.0) {
         time += dt
-        breath = 0.032 * calm.coerceIn(0.2, 1.0) * sin(time * 2 * PI / breathPeriod)
+        breath = 0.032 * calm.coerceIn(0.2, 1.0) * vivacity.coerceIn(0.4, 1.3) * sin(time * 2 * PI / breathPeriod)
         // Regard fixe : elle cligne beaucoup moins (attention soutenue).
         updateBlink(dt * (1 - 0.65 * lock.coerceIn(0.0, 1.0)))
-        updateGlance(dt * (1 - lock.coerceIn(0.0, 1.0)), calm)
+        updateGlance(dt * (1 - lock.coerceIn(0.0, 1.0)) * vivacity, calm)
         updateSqueeze(dt)
     }
 
@@ -85,7 +88,7 @@ class MicroLife(private val rng: Random) {
 
     /** Nombre de pixels de frémissement à faire naître pendant ce pas (≈ 5 par seconde). */
     fun shimmerCount(dt: Double, calm: Double): Int {
-        shimmerAcc += dt * 5.0 * calm.coerceIn(0.3, 1.0)
+        shimmerAcc += dt * 5.0 * calm.coerceIn(0.3, 1.0) * vivacity
         val n = shimmerAcc.toInt()
         shimmerAcc -= n
         return n
