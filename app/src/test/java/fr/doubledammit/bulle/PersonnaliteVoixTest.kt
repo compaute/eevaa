@@ -33,7 +33,8 @@ class PersonnaliteVoixTest {
     @Test
     fun reglagesParDefaut() {
         val s = AppSettings()
-        assertTrue(s.followUpListening && s.naturalVoice)
+        assertTrue(s.followUpListening && s.naturalVoice && s.keepScreenShare)
+        assertTrue(Prompts.SPOKEN_VISION.contains("oral"))
         assertEquals(Personality.ESPIEGLE, s.personality)
         assertTrue(s.geminiVoice in AppSettings.GEMINI_VOICES)
         assertEquals(Personality.ESPIEGLE, Personality.of("INCONNUE"))

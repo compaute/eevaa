@@ -38,6 +38,7 @@ import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
 import fr.doubledammit.bulle.core.Zone
 import fr.doubledammit.bulle.core.Expression
+import android.graphics.Bitmap
 import android.graphics.RectF
 import fr.doubledammit.bulle.ui.MainActivity
 import fr.doubledammit.bulle.ui.MenuActions
@@ -66,6 +67,9 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     private var scanView: ScanCornersView? = null
     private var closeView: TextView? = null
     private var pendingQuestion = ""
+
+    /** Partage d'écran gardé ouvert : la fenêtre d'accord Android n'apparaît qu'une fois. */
+    private val screen by lazy { ScreenCapturer(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -117,6 +121,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     override fun onDestroy() {
         running = false
         controller.stop()
+        screen.stop()
         session.destroy()
         handler.removeCallbacksAndMessages(null)
         hidePanel()
@@ -160,7 +165,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         ) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
-        if (withProjection && Build.VERSION.SDK_INT >= 29) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        if ((withProjection || screen.isActive) && Build.VERSION.SDK_INT >= 29) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, types)
     }
 
@@ -405,20 +410,28 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
             bubble.visibility = View.VISIBLE
             return
         }
+        screen.start(projection) {
+            // Partage coupé (puce système, verrouillage…) : le prochain « capture » redemandera l'accord.
+            goForeground(withProjection = false)
+        }
         // Laisse disparaître la boîte de dialogue d'accord avant de capturer.
-        handler.postDelayed({
-            ScreenCapturer(this).captureOnce(projection) { bitmap ->
-                bubble.visibility = View.VISIBLE
-                goForeground(withProjection = false)
-                if (bitmap == null) {
-                    onReply(Reply("La capture d'écran a échoué.", question, "Bulle", isError = true))
-                    onMode(BubbleMode.SPEAKING, heavy = false, error = true)
-                } else {
-                    val file = ImageTools.saveJpeg(this, bitmap, "capture_${System.currentTimeMillis()}.jpg")
-                    session.analyzeImage(file, question.ifBlank { "Analyse cette capture d'écran." }, fromScreen = true)
-                }
-            }
-        }, 450)
+        handler.postDelayed({ screen.capture { bitmap -> onCaptured(bitmap, question) } }, 450)
+    }
+
+    private fun onCaptured(bitmap: Bitmap?, question: String) {
+        bubble.visibility = View.VISIBLE
+        // Réglage « garder le partage ouvert » désactivé : on referme (accord redemandé la prochaine fois).
+        if (!session.settings.keepScreenShare && screen.isActive) {
+            screen.stop()
+            goForeground(withProjection = false)
+        }
+        if (bitmap == null) {
+            onReply(Reply("La capture d'écran a échoué.", question, "Bulle", isError = true))
+            onMode(BubbleMode.SPEAKING, heavy = false, error = true)
+        } else {
+            val file = ImageTools.saveJpeg(this, bitmap, "capture_${System.currentTimeMillis()}.jpg")
+            session.analyzeImage(file, question.ifBlank { "Analyse cette capture d'écran." }, fromScreen = true)
+        }
     }
 
     // ---------------------------------------------------- Session.Ui
@@ -440,7 +453,23 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         hidePanel()
         // La bulle se cache pour ne pas apparaître sur la capture.
         bubble.visibility = View.INVISIBLE
-        CaptureActivity.start(this, CaptureActivity.MODE_SCREEN, question)
+        scanView?.let { removeScanWindow(it) }
+        when {
+            // 1. Service d'accessibilité activé : aucune fenêtre de confirmation, jamais.
+            ScreenshotService.isAvailable -> handler.postDelayed({
+                ScreenshotService.capture { bitmap ->
+                    if (bitmap != null) onCaptured(bitmap, question) else captureWithProjection(question)
+                }
+            }, 250)
+            else -> captureWithProjection(question)
+        }
+    }
+
+    /** 2. Partage d'écran déjà accordé : capture immédiate ; 3. sinon, accord Android (une fois). */
+    private fun captureWithProjection(question: String) {
+        bubble.visibility = View.INVISIBLE
+        if (screen.isActive) screen.capture { bitmap -> onCaptured(bitmap, question) }
+        else CaptureActivity.start(this, CaptureActivity.MODE_SCREEN, question)
     }
 
     override fun onPickRequested(question: String) {

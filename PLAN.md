@@ -93,10 +93,23 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
   convergent en anneau autour du tas (comportement de repli fluide).
 - **Image importée (galerie)** : elle ne correspond à rien à l'écran, donc pas de zone :
   convergence vers le tas.
-- **Service d'accessibilité** : il donnerait les positions exactes des éléments
-  (`AccessibilityNodeInfo.getBoundsInScreen`) mais exige une autorisation lourde et
-  sensible (lecture de tout l'écran) et est encadré par Google Play ; il n'est **pas**
-  utilisé dans cette version.
+- **Service d'accessibilité** : utilisé **seulement en option pour prendre la capture**
+  (`system/ScreenshotService`, `takeScreenshot`, Android 11+), sans lecture du contenu des
+  fenêtres (`canRetrieveWindowContent=false`). Il donnerait aussi les positions exactes des
+  éléments, mais ce n'est pas exploité : la zone reste une estimation de l'IA.
+
+### Capture d'écran : fenêtre « Partager votre écran »
+Android affiche obligatoirement cette fenêtre à chaque nouvelle projection MediaProjection et
+interdit (Android 14+) de réutiliser un accord. Ordre utilisé (`OverlayService.onCaptureRequested`) :
+1. Service d'accessibilité activé par l'utilisateur → capture directe, jamais de fenêtre
+   (appli installée hors Play Store : Android 13+ exige « Autoriser les paramètres restreints »).
+2. Partage d'écran déjà ouvert (`ScreenCapturer`, réglage « Garder le partage ouvert », par
+   défaut) → capture immédiate ; l'accord n'est demandé qu'une fois tant que la bulle tourne.
+   Icône de partage visible dans la barre d'état ; s'il est coupé (puce système, verrouillage
+   selon la version), l'accord est redemandé à la capture suivante.
+3. Sinon → fenêtre d'accord Android.
+Une capture demandée à la voix est répondue à la voix, sans fenêtre de texte (texte et
+boutons dans « Dernière réponse »).
 - Fenêtres : la fenêtre d'effet est plein écran (non tactile) ; la correspondance px de la
   capture ↔ px de la fenêtre est approchée (encoches, barres système).
 
@@ -124,4 +137,7 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
   sans redire « Bulle » ; dire « merci » ou se taire → elle se range.
 - Voix naturelle : Paramètres → Voix naturelle → Tester (message si Gemini TTS échoue, avec
   la raison ; la voix Android prend alors le relais). Vérifier le délai avant la première phrase.
+- Capture à la voix (« Bulle, analyse l'écran ») : réponse dite sans fenêtre de texte ;
+  2e capture sans fenêtre « Partager votre écran » (partage gardé ouvert) ; avec le service
+  d'accessibilité activé, plus aucune fenêtre du tout.
 - Personnalité : changer de préréglage, ajouter des traits, vérifier le ton des réponses.

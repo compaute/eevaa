@@ -68,6 +68,20 @@
                 android:value="Compagnon d'assistance flottant affiché par-dessus les autres applications à la demande de l'utilisateur" />
         </service>
 
+        <!-- Option : capture d'écran sans confirmation (activée par l'utilisateur dans Accessibilité) -->
+        <service
+            android:name=".system.ScreenshotService"
+            android:exported="false"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_screenshot" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

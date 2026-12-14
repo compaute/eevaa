@@ -76,6 +76,11 @@ object Prompts {
         "réponds comme à l'oral, sans listes, sans symboles ni émojis, en une à trois phrases. " +
         "La conversation peut continuer : tu te souviens de ce qui vient d'être dit."
 
+    /** Analyse d'image demandée à la voix : réponse dite (les lignes ZONE / RECHERCHE restent, elles ne sont pas lues). */
+    const val SPOKEN_VISION = "La demande a été faite à voix haute et ta réponse sera dite par synthèse vocale : " +
+        "réponds comme à l'oral, en deux ou trois phrases, sans listes ni symboles, sans recopier tout le texte de l'image " +
+        "(seulement ce qui répond à la demande). Garde quand même les lignes techniques demandées à la fin."
+
     private const val MAIN_IDENTITY = "Tu es Bulle, un assistant vocal sur un téléphone Android."
 
     /** Prompt principal avec la personnalité choisie à la place de l'identité neutre. */

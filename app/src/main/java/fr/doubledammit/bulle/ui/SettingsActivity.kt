@@ -2,6 +2,10 @@ package fr.doubledammit.bulle.ui
 
 import android.app.Activity
 import android.os.Bundle
+import fr.doubledammit.bulle.system.ScreenshotService
+import android.provider.Settings
+import android.net.Uri
+import android.content.Intent
 import android.text.InputType
 import android.view.ViewGroup
 import android.widget.CompoundButton
@@ -192,6 +196,32 @@ class SettingsActivity : Activity() {
         })
         if (voiceName.isNotBlank()) voiceLabel.text = "Voix Android (secours) : $voiceName"
 
+        col.addView(Ui.title(this, "Capture d'écran"))
+        val keepShare = switch(
+            "Garder le partage d'écran ouvert : Android ne demande l'accord qu'une fois tant que la bulle tourne " +
+                "(icône de partage visible dans la barre d'état)",
+            s.keepScreenShare,
+        )
+        col.addView(keepShare)
+        col.addView(
+            Ui.text(
+                this,
+                if (ScreenshotService.isAvailable) "Capture sans confirmation : activée ✓"
+                else "Pour ne plus jamais voir la fenêtre « Partager votre écran » : active « Bulle de Pixel – capture " +
+                    "d'écran » dans Accessibilité > Applis installées. Si c'est grisé : Infos de l'appli > ⋮ > " +
+                    "Autoriser les paramètres restreints, puis réessaie. Le service sert seulement aux captures que tu demandes.",
+                13f, if (ScreenshotService.isAvailable) Palette.NEON_GREEN else Palette.TEXT_DIM,
+            ),
+        )
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Ouvrir Accessibilité") {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            })
+            addView(Ui.button(this@SettingsActivity, "Infos de l'appli") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            })
+        })
+
         col.addView(
             Ui.text(
                 this,
@@ -224,6 +254,7 @@ class SettingsActivity : Activity() {
                     geminiVoice = geminiVoice,
                     personality = chosenPersonality(),
                     personalityCustom = custom.input.text.toString().trim(),
+                    keepScreenShare = keepShare.isChecked,
                 ),
             )
             store.saveKeys(

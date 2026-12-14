@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_label">Bulle de Pixel – capture d\'écran</string>
+    <string name="accessibility_description">Permet à Bulle de prendre une capture de l\'écran uniquement quand tu le lui demandes, sans fenêtre de confirmation à chaque fois. Le service ne lit pas le contenu des applis et ne réagit à rien d\'autre.</string>
+</resources>

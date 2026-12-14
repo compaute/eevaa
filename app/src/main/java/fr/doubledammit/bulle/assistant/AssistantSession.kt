@@ -294,7 +294,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         val q = text.trim()
         if (q.isEmpty()) return
         stopWakeWord()
-        if (!forceClaude && execute(CommandParser.parse(q), q)) {
+        if (!forceClaude && execute(CommandParser.parse(q), q, fromVoice)) {
             scheduleWake(1500)
             return
         }
@@ -302,7 +302,10 @@ class AssistantSession(context: Context, private val ui: Ui) {
     }
 
     /** Exécute un ordre local ; false si c'est une question pour l'IA. */
-    private fun execute(cmd: Command, question: String): Boolean {
+    /** La capture / l'image demandée l'a été à la voix : sa réponse sera dite, sans fenêtre de texte. */
+    private var visualFromVoice = false
+
+    private fun execute(cmd: Command, question: String, fromVoice: Boolean = false): Boolean {
         reload()
         when (cmd) {
             is Command.SetPosture -> {
@@ -310,8 +313,14 @@ class AssistantSession(context: Context, private val ui: Ui) {
                 ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                 confirm(cmd.confirmation)
             }
-            is Command.CaptureScreen -> ui.onCaptureRequested(question)
-            is Command.PickImage -> ui.onPickRequested(question)
+            is Command.CaptureScreen -> {
+                visualFromVoice = fromVoice
+                ui.onCaptureRequested(question)
+            }
+            is Command.PickImage -> {
+                visualFromVoice = fromVoice
+                ui.onPickRequested(question)
+            }
             is Command.LaunchApp -> {
                 val label = ui.onLaunchApp(cmd.appName) ?: return false
                 ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
@@ -334,7 +343,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
             return
         }
         val image = ImageData(Base64.encodeToString(bytes, Base64.NO_WRAP))
-        ask(question.ifBlank { "Analyse cette image." }, image, file.absolutePath, forceClaude = false, fromVoice = false, fromScreen = fromScreen)
+        val spoken = visualFromVoice
+        visualFromVoice = false
+        ask(question.ifBlank { "Analyse cette image." }, image, file.absolutePath, forceClaude = false, fromVoice = spoken, fromScreen = fromScreen)
     }
 
     private fun ask(
@@ -368,8 +379,10 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
         val client = AiRouter.client(target, settings, keys, hasImage = image != null)
         val system = when {
-            image != null && fromScreen -> Prompts.withPersona(Prompts.VISION_SCREEN, persona)
-            image != null -> Prompts.withPersona(Prompts.VISION, persona)
+            image != null -> {
+                val vision = Prompts.withPersona(if (fromScreen) Prompts.VISION_SCREEN else Prompts.VISION, persona)
+                if (fromVoice && settings.ttsEnabled) vision + "\n" + Prompts.SPOKEN_VISION else vision
+            }
             target == AiTarget.CLAUDE -> Prompts.withPersona(Prompts.CLAUDE, persona)
             else -> Prompts.forMain(persona, spoken = fromVoice && settings.ttsEnabled)
         }
@@ -394,7 +407,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     if (action != null) {
                         val cmd = CommandParser.parse(action)
                         if (cmd !is Command.Ask) {
-                            if (execute(cmd, question)) {
+                            if (execute(cmd, question, fromVoice)) {
                                 setReply(null)
                                 val said = MessageParser.withoutSearchLine(answer)
                                 if (said.isNotBlank()) confirm(said)
@@ -410,9 +423,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     while (history.size > MAX_HISTORY) history.removeAt(0)
                     val r = Reply(answer, question, client.label, imagePath = imagePath)
                     lastReply = r
-                    // Question à la voix + lecture vocale : la bulle répond sans fenêtre de texte,
-                    // sauf s'il y a du code ou une analyse d'image (boutons utiles).
-                    val voiceOnly = fromVoice && currentSettings.ttsEnabled && image == null &&
+                    // Question à la voix + lecture vocale : la bulle répond sans fenêtre de texte (y compris
+                    // pour une capture d'écran), sauf s'il y a du code. Texte et boutons restent dans « Dernière réponse ».
+                    val voiceOnly = fromVoice && currentSettings.ttsEnabled &&
                         MessageParser.parse(r.display).none { it is Segment.Code }
                     if (!voiceOnly) setReply(r)
                     val tone = ToneDetector.detect(r.display)

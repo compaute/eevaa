@@ -30,6 +30,8 @@ data class AppSettings(
     val personality: Personality = Personality.DEFAULT,
     /** Traits de caractère ajoutés par l'utilisateur (texte libre, optionnel). */
     val personalityCustom: String = "",
+    /** Garder le partage d'écran ouvert après la première capture (accord Android demandé une seule fois). */
+    val keepScreenShare: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
@@ -106,6 +108,7 @@ class SettingsStore(context: Context) {
             geminiVoice = str("geminiVoice", d.geminiVoice),
             personality = Personality.of(prefs.getString("personality", null)),
             personalityCustom = prefs.getString("personalityCustom", "").orEmpty(),
+            keepScreenShare = prefs.getBoolean("keepScreenShare", d.keepScreenShare),
         )
     }
 
@@ -130,6 +133,7 @@ class SettingsStore(context: Context) {
             .putString("geminiVoice", s.geminiVoice)
             .putString("personality", s.personality.name)
             .putString("personalityCustom", s.personalityCustom)
+            .putBoolean("keepScreenShare", s.keepScreenShare)
             .apply()
     }
 
