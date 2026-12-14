@@ -124,6 +124,11 @@ Expressions ajoutées : `TEASING` (taquine) et `INTENT` (« je te regarde »), d
   taquine, perplexe ou appuyée au milieu d'une réponse se voit dans les yeux.
 
 ## Bip du micro, voix IA constante, capacités
+- **Voix Mistral (Voxtral)** (`audio/MistralTts`) : moteur de voix naturelle par défaut si une clé
+  Mistral est saisie (sinon Gemini, sinon voix Android ; `Speaker.chooseNatural`). `POST
+  https://api.mistral.ai/v1/audio/speech`, modèle `voxtral-mini-tts-2603`, MP3. Voix françaises :
+  Marie (émotions : la variante neutre / joyeuse / excitée / curieuse / triste suit l'expression de
+  Bulle), Marie, Manon, Léa, Camille (voix fixes).
 - **Correctif v1.0.26** : en v1.0.25 la sourdine du bip coupait aussi notifications et système (sur
   Samsung, cela peut basculer en vibreur et rendre la voix muette). Désormais : flux médias seul,
   jamais pendant qu'elle parle ou prépare sa voix (`blocked`), 1,2 s max, son rendu avant chaque

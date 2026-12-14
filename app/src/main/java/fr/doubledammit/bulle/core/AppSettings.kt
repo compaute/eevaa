@@ -27,6 +27,10 @@ data class AppSettings(
     /** Voix naturelle par IA (Gemini TTS) ; sinon, ou sans clé Gemini, voix Android. */
     val naturalVoice: Boolean = true,
     val geminiVoice: String = DEFAULT_GEMINI_VOICE,
+    /** Moteur de voix naturelle préféré : "MISTRAL" (Voxtral) ou "GEMINI". */
+    val voiceEngine: String = "MISTRAL",
+    /** Voix Mistral : "fr_marie" (Marie avec émotions) ou un identifiant de voix (voice_592…). */
+    val mistralVoice: String = "fr_marie",
     val personality: Personality = Personality.DEFAULT,
     /** Traits de caractère ajoutés par l'utilisateur (texte libre, optionnel). */
     val personalityCustom: String = "",
@@ -83,6 +87,8 @@ data class ApiKeys(
     val melious: String = "",
     /** Jeton GitHub optionnel (droits « Issues » du dépôt uniquement) pour « Améliore-toi ». */
     val github: String = "",
+    /** Clé Mistral (voix naturelle Voxtral). */
+    val mistral: String = "",
 ) {
     fun forMain(p: MainProvider) = when (p) {
         MainProvider.OPENAI -> openAi
@@ -122,6 +128,8 @@ class SettingsStore(context: Context) {
             followUpListening = prefs.getBoolean("followUpListening", d.followUpListening),
             naturalVoice = prefs.getBoolean("naturalVoice", d.naturalVoice),
             geminiVoice = str("geminiVoice", d.geminiVoice),
+            voiceEngine = str("voiceEngine", d.voiceEngine),
+            mistralVoice = str("mistralVoice", d.mistralVoice),
             personality = Personality.of(prefs.getString("personality", null)),
             personalityCustom = prefs.getString("personalityCustom", "").orEmpty(),
             keepScreenShare = prefs.getBoolean("keepScreenShare", d.keepScreenShare),
@@ -154,6 +162,8 @@ class SettingsStore(context: Context) {
             .putBoolean("followUpListening", s.followUpListening)
             .putBoolean("naturalVoice", s.naturalVoice)
             .putString("geminiVoice", s.geminiVoice)
+            .putString("voiceEngine", s.voiceEngine)
+            .putString("mistralVoice", s.mistralVoice)
             .putString("personality", s.personality.name)
             .putString("personalityCustom", s.personalityCustom)
             .putBoolean("keepScreenShare", s.keepScreenShare)
@@ -167,7 +177,7 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
-    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"), keys.get("melious"), keys.get("github"))
+    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"), keys.get("melious"), keys.get("github"), keys.get("mistral"))
 
     fun saveKeys(k: ApiKeys) {
         keys.put("openai", k.openAi.trim())
@@ -175,5 +185,6 @@ class SettingsStore(context: Context) {
         keys.put("anthropic", k.anthropic.trim())
         keys.put("melious", k.melious.trim())
         keys.put("github", k.github.trim())
+        keys.put("mistral", k.mistral.trim())
     }
 }

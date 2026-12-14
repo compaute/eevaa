@@ -20,6 +20,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import fr.doubledammit.bulle.BuildConfig
+import fr.doubledammit.bulle.audio.MistralTts
 import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
@@ -157,8 +158,21 @@ class SettingsActivity : Activity() {
         col.addView(showIds)
 
         col.addView(Ui.title(this, "Voix naturelle (IA)"))
-        val natural = switch("Voix naturelle Gemini (plus humaine, intonation selon l'émotion ; utilise la clé Gemini, en ligne)", s.naturalVoice)
+        val natural = switch("Voix naturelle IA (plus humaine, intonation selon l'émotion, en ligne)", s.naturalVoice)
         col.addView(natural)
+        // Moteur : Mistral (Voxtral, voix françaises) ou Gemini.
+        val engines = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val mistralRadio = RadioButton(this).apply { text = "Mistral (Voxtral)"; setTextColor(Palette.TEXT); id = 301; engines.addView(this) }
+        val geminiRadio = RadioButton(this).apply { text = "Gemini"; setTextColor(Palette.TEXT); id = 302; engines.addView(this) }
+        engines.check(if (s.voiceEngine == Speaker.Engine.GEMINI.name) geminiRadio.id else mistralRadio.id)
+        col.addView(engines)
+        val mistralKey = secretField("Clé API Mistral (console.mistral.ai)", k.mistral)
+        col.addView(mistralKey)
+        var mistralVoice = s.mistralVoice
+        fun mistralVoiceText(v: String) = "Voix Mistral : " + (MistralTts.VOICES[v] ?: v)
+        val mistralVoiceLabel = Ui.text(this, mistralVoiceText(mistralVoice), 14f)
+        col.addView(mistralVoiceLabel)
+        fun chosenEngine() = if (engines.checkedRadioButtonId == geminiRadio.id) Speaker.Engine.GEMINI else Speaker.Engine.MISTRAL
         val androidFallback = switch(
             "Si la voix IA ne répond pas (réseau, quota) : utiliser la voix Android au lieu d'afficher le texte",
             s.androidVoiceFallback,
@@ -198,8 +212,11 @@ class SettingsActivity : Activity() {
 
         val sample = "Coucou, c'est Bulle ! Tu m'entends bien ? Dis-moi ce qui te ferait plaisir."
         fun test(androidVoice: String) {
-            val key = geminiKey.input.text.toString().trim()
-            speaker.natural = if (natural.isChecked && key.isNotEmpty()) Speaker.Natural(key, geminiVoice) else null
+            // Test avec ce qui est saisi à l'écran (avant même d'enregistrer).
+            speaker.natural = Speaker.chooseNatural(
+                s.copy(naturalVoice = natural.isChecked, voiceEngine = chosenEngine().name, geminiVoice = geminiVoice, mistralVoice = mistralVoice),
+                ApiKeys(gemini = geminiKey.input.text.toString().trim(), mistral = mistralKey.input.text.toString().trim()),
+            )
             speaker.naturalOnly = !androidFallback.isChecked
             speaker.onDone = {
                 refreshDiag()
@@ -210,7 +227,7 @@ class SettingsActivity : Activity() {
             }
             speaker.speak(
                 sample, locale.input.text.toString().ifBlank { "fr-FR" }, androidVoice,
-                voiceStyle(chosenPersonality(), Expression.HAPPY),
+                voiceStyle(chosenPersonality(), Expression.HAPPY), Expression.HAPPY,
             )
         }
 
@@ -219,13 +236,26 @@ class SettingsActivity : Activity() {
         val voiceLabel = Ui.text(this, "Voix Android (secours) : automatique", 14f)
 
         col.addView(Ui.row(this).apply {
-            addView(Ui.button(this@SettingsActivity, "Changer de voix IA") {
+            addView(Ui.button(this@SettingsActivity, "Voix Mistral") {
+                val ids = MistralTts.VOICES.keys.toList()
+                android.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Voix Mistral")
+                    .setItems(ids.map { MistralTts.VOICES.getValue(it) }.toTypedArray()) { _, which ->
+                        mistralVoice = ids[which]
+                        mistralVoiceLabel.text = mistralVoiceText(mistralVoice)
+                        engines.check(mistralRadio.id)
+                        test(voiceName)
+                    }
+                    .show()
+            })
+            addView(Ui.button(this@SettingsActivity, "Voix Gemini") {
                 val names = AppSettings.GEMINI_VOICES.keys.toList()
                 android.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Voix IA")
                     .setItems(names.map { voiceText(it).removePrefix("Voix IA : ") }.toTypedArray()) { _, which ->
                         geminiVoice = names[which]
                         geminiVoiceLabel.text = voiceText(geminiVoice)
+                        engines.check(geminiRadio.id)
                         test(voiceName)
                     }
                     .show()
@@ -352,6 +382,8 @@ class SettingsActivity : Activity() {
                     followUpListening = follow.isChecked,
                     naturalVoice = natural.isChecked,
                     geminiVoice = geminiVoice,
+                    voiceEngine = chosenEngine().name,
+                    mistralVoice = mistralVoice,
                     personality = chosenPersonality(),
                     personalityCustom = custom.input.text.toString().trim(),
                     keepScreenShare = keepShare.isChecked,
@@ -368,7 +400,7 @@ class SettingsActivity : Activity() {
             store.saveKeys(
                 ApiKeys(
                     openAiKey.input.value(""), geminiKey.input.value(""), anthropicKey.input.value(""), meliousKey.input.value(""),
-                    githubToken.input.value(""),
+                    githubToken.input.value(""), mistralKey.input.value(""),
                 ),
             )
             OverlayService.reload(this)

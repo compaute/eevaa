@@ -164,7 +164,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         settings = store.load()
         keys = store.loadKeys()
         // Voix naturelle (Gemini TTS) si activée et clé Gemini présente ; sinon voix Android.
-        speaker.natural = if (settings.naturalVoice && keys.gemini.isNotBlank()) Speaker.Natural(keys.gemini, settings.geminiVoice) else null
+        speaker.natural = Speaker.chooseNatural(settings, keys)
         speaker.naturalOnly = !settings.androidVoiceFallback
         voice.silencer.enabled = settings.muteMicBeep
     }
@@ -175,7 +175,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         replyTone = expression
         // Le son coupé pour le bip du micro est rendu avant qu'elle parle.
         voice.silencer.unmuteNow()
-        speaker.speak(text, settings.speechLocale, settings.voiceName, voiceStyle(settings.personality, expression))
+        speaker.speak(text, settings.speechLocale, settings.voiceName, voiceStyle(settings.personality, expression), expression)
     }
 
     fun setWandering(enabled: Boolean) {
@@ -205,7 +205,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     /** Diagnostic voix (paramètres) : sourdine en cours, dernière erreur de la voix IA. */
     val voiceDiagnostic
         get() = "Sourdine du bip en cours : ${if (voice.silencer.isMuting) "oui" else "non"}\n" +
-            "Voix IA : ${if (speaker.natural != null) "activée" else "désactivée (pas de clé Gemini ou réglage)"}\n" +
+            "Voix IA : ${speaker.natural?.engine?.name ?: "désactivée (pas de clé Mistral / Gemini ou réglage)"}\n" +
             "Dernière erreur voix IA : ${speaker.lastNaturalError ?: "aucune"}"
 
     /** Rend le son de tout ce que Bulle a pu couper (bouton du diagnostic). */

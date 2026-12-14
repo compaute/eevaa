@@ -195,7 +195,10 @@ class Speaker(context: Context) {
     private var lastUtterance = ""
 
     /** Voix naturelle : clé Gemini + nom de voix (null = voix Android). */
-    data class Natural(val apiKey: String, val voice: String)
+    /** Moteur de voix naturelle : Gemini TTS ou Mistral (Voxtral). */
+    enum class Engine { GEMINI, MISTRAL }
+
+    data class Natural(val apiKey: String, val voice: String, val engine: Engine = Engine.GEMINI)
 
     var natural: Natural? = null
 
@@ -279,7 +282,14 @@ class Speaker(context: Context) {
     }
 
     /** `style` : consigne d'intonation pour la voix naturelle (ignorée par la voix Android). */
-    fun speak(text: String, locale: String, voiceName: String = "", style: String = "") {
+    /** Émotion de la réponse en cours (Mistral : choisit la variante de voix). */
+    private var expression = fr.doubledammit.bulle.core.Expression.NEUTRAL
+
+    fun speak(
+        text: String, locale: String, voiceName: String = "", style: String = "",
+        expression: fr.doubledammit.bulle.core.Expression = fr.doubledammit.bulle.core.Expression.NEUTRAL,
+    ) {
+        this.expression = expression
         if (text.isBlank()) return
         stop()
         val n = natural
@@ -298,7 +308,10 @@ class Speaker(context: Context) {
         naturalActive = true
         producing = true
         worker.execute {
-            val client = GeminiTts(n.apiKey)
+            val gemini = if (n.engine == Engine.GEMINI) GeminiTts(n.apiKey) else null
+            val mistral = if (n.engine == Engine.MISTRAL) MistralTts(n.apiKey) else null
+            val mood = expression
+            val ext = if (n.engine == Engine.MISTRAL) "mp3" else "wav"
             for ((i, chunk) in chunks.withIndex()) {
                 if (gen != generation) return@execute
                 // Réessais : limite de débit (429), panne passagère (5xx) ou réseau lent → même voix, pas l'ancienne.
@@ -306,8 +319,8 @@ class Speaker(context: Context) {
                 for (attempt in 0 until MAX_ATTEMPTS) {
                     if (gen != generation) return@execute
                     result = runCatching {
-                        val wav = client.synthesize(chunk, n.voice, style)
-                        File(app.cacheDir, "voix_${gen}_$i.wav").also { it.writeBytes(wav) }
+                        val audio = mistral?.synthesize(chunk, n.voice, mood) ?: gemini!!.synthesize(chunk, n.voice, style)
+                        File(app.cacheDir, "voix_${gen}_$i.$ext").also { it.writeBytes(audio) }
                     }
                     val e = result.exceptionOrNull() ?: break
                     if (!isRetryable(e)) break
@@ -442,6 +455,17 @@ class Speaker(context: Context) {
     }
 
     companion object {
+        /**
+         * Moteur de voix naturelle retenu : celui choisi s'il a sa clé, sinon l'autre, sinon aucun
+         * (voix Android).
+         */
+        fun chooseNatural(s: fr.doubledammit.bulle.core.AppSettings, k: fr.doubledammit.bulle.core.ApiKeys): Natural? {
+            if (!s.naturalVoice) return null
+            val mistral = if (k.mistral.isNotBlank()) Natural(k.mistral, s.mistralVoice, Engine.MISTRAL) else null
+            val gemini = if (k.gemini.isNotBlank()) Natural(k.gemini, s.geminiVoice, Engine.GEMINI) else null
+            return if (s.voiceEngine == Engine.GEMINI.name) gemini ?: mistral else mistral ?: gemini
+        }
+
         private const val MAX_ATTEMPTS = 3
         private val RETRY_DELAYS_MS = longArrayOf(700, 1800, 0)
 
