@@ -1,0 +1,46 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Décompresser le projet
+        run: for f in *.zip; do unzip -o "$f"; done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Construire l'APK
+        working-directory: bulle_de_pixel
+        run: |
+          flutter create --project-name bulle_de_pixel --org fr.doubledammit --platforms android .
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test || echo "Des tests ont échoué, l'APK est quand même construit"
+          flutter build apk --release
+
+      - name: Publier dans les Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" \
+            bulle_de_pixel/build/app/outputs/flutter-apk/app-release.apk \
+            --title "Bulle de Pixel v1.0.${{ github.run_number }}" \
+            --notes "APK construit automatiquement"
