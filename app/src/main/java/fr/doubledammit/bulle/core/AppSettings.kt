@@ -1,0 +1,80 @@
+package fr.doubledammit.bulle.core
+
+import android.content.Context
+
+enum class MainProvider(val label: String) { OPENAI("OpenAI"), GEMINI("Gemini") }
+
+/** Réglages non secrets. */
+data class AppSettings(
+    val mainProvider: MainProvider = MainProvider.OPENAI,
+    val openAiModel: String = DEFAULT_OPENAI_MODEL,
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
+    val claudeModel: String = DEFAULT_CLAUDE_MODEL,
+    val autoRouteToClaude: Boolean = true,
+    val wanderingEnabled: Boolean = true,
+    val wanderDelayMinutes: Int = 2,
+    val micEnabled: Boolean = true,
+    val ttsEnabled: Boolean = false,
+    val speechLocale: String = "fr-FR",
+) {
+    companion object {
+        const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+        /** Modèles retirés par les fournisseurs : remplacés au chargement. */
+        val RETIRED_MODELS = setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+        const val DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
+    }
+}
+
+/** Clés API (jamais dans le code : stockées chiffrées, voir [SecureKeys]). */
+data class ApiKeys(val openAi: String = "", val gemini: String = "", val anthropic: String = "") {
+    fun forMain(p: MainProvider) = if (p == MainProvider.OPENAI) openAi else gemini
+    val hasClaude get() = anthropic.isNotBlank()
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("bulle_settings", Context.MODE_PRIVATE)
+    private val keys = SecureKeys(context)
+
+    fun load(): AppSettings {
+        val d = AppSettings()
+        fun str(k: String, def: String) = prefs.getString(k, null)?.takeIf { it.isNotBlank() } ?: def
+        return AppSettings(
+            mainProvider = runCatching { MainProvider.valueOf(str("mainProvider", d.mainProvider.name)) }
+                .getOrDefault(d.mainProvider),
+            openAiModel = str("openAiModel", d.openAiModel),
+            geminiModel = str("geminiModel", d.geminiModel).let { if (it in AppSettings.RETIRED_MODELS) d.geminiModel else it },
+            claudeModel = str("claudeModel", d.claudeModel),
+            autoRouteToClaude = prefs.getBoolean("autoRouteToClaude", d.autoRouteToClaude),
+            wanderingEnabled = prefs.getBoolean("wanderingEnabled", d.wanderingEnabled),
+            wanderDelayMinutes = prefs.getInt("wanderDelayMinutes", d.wanderDelayMinutes).coerceIn(1, 60),
+            micEnabled = prefs.getBoolean("micEnabled", d.micEnabled),
+            ttsEnabled = prefs.getBoolean("ttsEnabled", d.ttsEnabled),
+            speechLocale = str("speechLocale", d.speechLocale),
+        )
+    }
+
+    fun save(s: AppSettings) {
+        prefs.edit()
+            .putString("mainProvider", s.mainProvider.name)
+            .putString("openAiModel", s.openAiModel)
+            .putString("geminiModel", s.geminiModel)
+            .putString("claudeModel", s.claudeModel)
+            .putBoolean("autoRouteToClaude", s.autoRouteToClaude)
+            .putBoolean("wanderingEnabled", s.wanderingEnabled)
+            .putInt("wanderDelayMinutes", s.wanderDelayMinutes)
+            .putBoolean("micEnabled", s.micEnabled)
+            .putBoolean("ttsEnabled", s.ttsEnabled)
+            .putString("speechLocale", s.speechLocale)
+            .apply()
+    }
+
+    fun loadKeys() = ApiKeys(keys.get("openai"), keys.get("gemini"), keys.get("anthropic"))
+
+    fun saveKeys(k: ApiKeys) {
+        keys.put("openai", k.openAi.trim())
+        keys.put("gemini", k.gemini.trim())
+        keys.put("anthropic", k.anthropic.trim())
+    }
+}

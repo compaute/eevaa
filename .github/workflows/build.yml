@@ -11,9 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: bulle_de_pixel
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -22,37 +21,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          channel: stable
-          cache: true
+          gradle-version: '8.11.1'
 
-      # Clé de signature fixe : sans elle, chaque build serait signé avec une
-      # clé différente et Android refuserait d'installer la mise à jour.
-      - name: Clé de signature
-        run: mkdir -p ~/.android && cp signing/bulle.keystore ~/.android/debug.keystore
-
-      - name: Générer le dossier android/
-        run: |
-          flutter create --project-name bulle_de_pixel --org fr.doubledammit --platforms android .
-          python3 tool/patch_android.py
-
-      - run: flutter pub get
-
-      - name: Analyse (seules les erreurs bloquent)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Tests
-        run: flutter test
+      - name: Tests unitaires
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Construire l'APK
-        run: flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
+        run: gradle --no-daemon assembleRelease
 
       - name: Publier dans les Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v1.0.${{ github.run_number }}" \
-            build/app/outputs/flutter-apk/app-release.apk \
+            app/build/outputs/apk/release/app-release.apk \
             --title "Bulle de Pixel v1.0.${{ github.run_number }}" \
             --notes "APK construit automatiquement depuis ${{ github.sha }}"

@@ -1,0 +1,49 @@
+# Bulle de Pixel
+
+Compagnon IA Android : un tas de pixels liquide (violet, vert néon, orange) qui
+flotte par-dessus les autres applis, comprend des commandes de posture, analyse
+l'écran ou une image et répond via OpenAI ou Gemini, avec délégation à Claude.
+
+## Installer / mettre à jour
+Chaque envoi sur `main` construit l'APK et le publie dans les
+[Releases](https://github.com/compaute/eevaa/releases). L'appli vérifie la
+dernière release à chaque ouverture, télécharge l'APK et ouvre l'installeur
+(confirmation « Installer » obligatoire sous Android). La version installée est
+affichée en haut de l'écran principal et dans le menu de la bulle.
+
+## Utilisation
+| Geste / phrase | Effet |
+|---|---|
+| Tap court | Écoute / arrêt (ferme la réponse si affichée) |
+| Appui long | Menu : paramètres, promenade, saisie, capture d'écran, image, replier, écraser, masquer, quitter |
+| Glisser | Déplace ; relâché, s'aimante au bord ou au coin le plus proche |
+| Pousser contre un bord | Se replie : fine ondulation verte ; tap pour ressortir |
+| Glisser en bas au centre | Ferme la bulle |
+| « reste statique en haut à droite » | Coin fixe, sans promenade |
+| « écrase-toi en haut » | Nappe liquide sur toute la largeur, reflet vert |
+| « promène-toi » / « reviens au centre » / « cache-toi sur le bord » | Postures |
+| « analyse l'écran », « traduis ce qu'il y a à l'écran » | Capture + bordures de scan aux coins + analyse |
+| « analyse une image » | Import depuis la galerie + analyse |
+
+Toute autre phrase part à l'assistant principal ; code, débogage et analyses
+longues partent à Claude (routage automatique ou bouton « Envoyer à Claude »).
+Les réponses d'analyse d'image proposent « Rechercher » (recherche web) et
+« Recherche par image » (partage vers Google Lens ou une autre appli).
+
+## Limites Android (documentées)
+- **Capture d'écran** : MediaProjection, accord de l'utilisateur à chaque
+  capture (Android 14+), service de type `mediaProjection`. La bulle se cache
+  pendant la prise. En mode intégré (sans overlay), seul l'import d'image est possible.
+- **Recherche par image** : pas d'API publique Google Lens ; l'image est partagée
+  vers l'appli choisie (Google/Lens), et la vision propose une requête web.
+- **Micro en arrière-plan** : le service déclare le type `microphone` quand
+  l'autorisation est accordée ; certaines surcouches Android peuvent quand même
+  bloquer la reconnaissance vocale hors de l'appli : la saisie texte reste disponible.
+- **Repli sur le bord** : la fenêtre se réduit à une bande de 24 dp.
+
+## Développement
+```
+gradle testDebugUnitTest   # tests JVM (fluide, postures, parseur, IA, mise à jour)
+gradle assembleRelease     # APK signé : app/build/outputs/apk/release/app-release.apk
+```
+Le workflow `.github/workflows/build.yml` fait les deux et publie la release.
