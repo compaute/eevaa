@@ -90,7 +90,7 @@ class SwarmFrame {
 /// Lancement → Repos → Écoute → Réflexion → Réponse se font sans coupure.
 class FluidSwarm {
   FluidSwarm({required this.radius, double? cell, bool intro = true, math.Random? random})
-      : cell = cell ?? math.max(2.0, radius / 9),
+      : cell = cell ?? math.max(2.0, radius / 11),
         _rng = random ?? math.Random(),
         _introT = intro ? 0 : null {
     _blobs.add(_Blob(anchorAngle: 0, anchorDist: 0, radius: 0.40, phase: 0, speed: 1));

@@ -46,7 +46,8 @@ class SwarmPainter extends CustomPainter {
     final paint = Paint()
       ..isAntiAlias = false
       ..strokeCap = StrokeCap.square
-      ..strokeWidth = swarm.cell * 0.92;
+      // Pixels jointifs : la masse reste fluide, sans quadrillage.
+      ..strokeWidth = swarm.cell + 0.4;
     for (final tone in PixelTone.values) {
       if (frame.count(tone) == 0) continue;
       paint.color = _tone(tone);

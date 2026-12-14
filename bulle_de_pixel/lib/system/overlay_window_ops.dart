@@ -100,25 +100,8 @@ class OverlayWindowOps {
     );
   }
 
-  /// Un pas de promenade verticale le long du bord. Renvoie la direction
-  /// à utiliser au pas suivant (rebond en haut et en bas).
-  Future<double> wanderStep(double direction, double stepDp) async {
-    final p = await position();
-    final s = await screenSize();
-    const minY = 40.0;
-    final maxY = s.height - OverlaySizes.compact - 140;
-    var y = p.y + direction * stepDp;
-    var dir = direction;
-    if (y <= minY) {
-      y = minY;
-      dir = 1;
-    } else if (y >= maxY) {
-      y = maxY;
-      dir = -1;
-    }
-    await FlutterOverlayWindow.moveOverlay(OverlayPosition(p.x, y));
-    return dir;
-  }
+  /// Déplace la fenêtre (coin haut-gauche, en dp).
+  Future<void> moveTo(Offset p) => FlutterOverlayWindow.moveOverlay(OverlayPosition(p.dx, p.dy));
 
   Future<void> hide() => FlutterOverlayWindow.setOverlayVisible(visible: false);
 

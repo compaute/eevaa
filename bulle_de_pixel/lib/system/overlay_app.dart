@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -57,7 +58,14 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
 
   /// L'animation de lancement n'est jouée qu'une fois par démarrage de la bulle.
   bool _introPlayed = false;
-  double _wanderDir = 1;
+  final _rng = math.Random();
+
+  /// Promenade libre : position et cible de la fenêtre (dp), vitesse pour l'étirement.
+  Offset? _wanderPos;
+  Offset? _wanderTarget;
+  Offset _motion = Offset.zero;
+  static const _wanderSpeed = 40.0;
+  static const _wanderTick = 0.05;
 
   _Panel _panel = _Panel.none;
   bool _expanded = false;
@@ -99,15 +107,62 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
 
   /// Promenade : la fenêtre longe le bord de l'écran.
   Future<void> _wanderStep() async {
-    if (_stepping || _expanded || _docked || _bubble.mode != BubbleMode.wandering) return;
+    if (_bubble.mode != BubbleMode.wandering || _expanded || _docked) {
+      _stopWander();
+      return;
+    }
+    if (_stepping) return;
     _stepping = true;
     try {
-      _wanderDir = await _ops.wanderStep(_wanderDir, 1.6);
+      final screen = await _ops.screenSize();
+      if (_wanderPos == null) {
+        final p = await _ops.position();
+        _wanderPos = Offset(p.x, p.y);
+      }
+      final pos = _wanderPos!;
+      final target = _wanderTarget ??= _pickTarget(screen);
+      final delta = target - pos;
+      final step = _wanderSpeed * _wanderTick;
+      if (delta.distance <= step) {
+        _wanderPos = target;
+        _wanderTarget = _pickTarget(screen);
+      } else {
+        _wanderPos = pos + delta / delta.distance * step;
+        _motion = delta / delta.distance * _wanderSpeed;
+      }
+      await _ops.moveTo(_wanderPos!);
     } catch (_) {
       // Fenêtre en cours de fermeture : on ignore ce pas.
     } finally {
       _stepping = false;
     }
+  }
+
+  /// Point au hasard sur tout l'écran (hors barre d'état et zone du bas).
+  Offset _pickTarget(Size screen) {
+    const size = OverlaySizes.compact;
+    final maxX = math.max(0.0, screen.width - size);
+    final maxY = math.max(60.0, screen.height - size - 120);
+    return Offset(_rng.nextDouble() * maxX, 60 + _rng.nextDouble() * (maxY - 60));
+  }
+
+  void _stopWander() {
+    _wanderPos = null;
+    _wanderTarget = null;
+    _motion = Offset.zero;
+  }
+
+  /// États de la bulle, avec l'étirement dû au déplacement de la fenêtre.
+  BubbleVisuals get _visuals {
+    final v = _bubble.visuals;
+    return BubbleVisuals(
+      mode: v.mode,
+      audioLevel: v.audioLevel,
+      heat: v.heat,
+      dockSide: v.dockSide,
+      motionX: _motion.dx,
+      motionY: _motion.dy,
+    );
   }
 
   void _onSession() {
@@ -189,8 +244,14 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
     );
   }
 
-  Widget _compactView() => Center(
-        child: GestureDetector(
+  Widget _compactView() => Listener(
+        // Un doigt posé (tap ou glisser natif) arrête la promenade.
+        onPointerDown: (_) {
+          _bubble.touch();
+          _stopWander();
+        },
+        child: Center(
+          child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _onTap,
           onLongPress: () {
@@ -202,9 +263,10 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
             builder: (context, _) {
               final intro = !_introPlayed;
               _introPlayed = true;
-              return PixelBubble(visuals: _bubble.visuals, playIntro: intro);
+              return PixelBubble(visuals: _visuals, playIntro: intro);
             },
           ),
+        ),
         ),
       );
 
