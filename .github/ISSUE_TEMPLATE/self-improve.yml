@@ -1,0 +1,17 @@
+name: Auto-amélioration
+description: Demander une amélioration de Bulle, préparée automatiquement sur une branche dédiée
+title: "[self-improve] "
+labels: ["self-improve"]
+body:
+  - type: textarea
+    id: demande
+    attributes:
+      label: Demande
+      description: Ce que Bulle doit savoir faire ou faire mieux. Ne colle jamais de clé API ici.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Comment vérifier sur le téléphone
+      description: Optionnel — ce que tu testeras avant de fusionner.
