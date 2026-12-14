@@ -49,6 +49,12 @@ enum class Expression(val label: String) {
     HAPPY("Enthousiaste"),
     FOCUSED("Concentré"),
     UNSURE("Perplexe"),
+
+    /** Taquine / ironique / provocatrice : regard en biais, œil plissé, petits sursauts. */
+    TEASING("Taquine"),
+
+    /** « Je te regarde » : regard fixe et appuyé, pour insister ou répondre en face. */
+    INTENT("Je te regarde"),
 }
 
 /** Paramètres visuels instantanés consommés par le moteur de fluide. */
@@ -64,6 +70,8 @@ data class Visuals(
     val gazeY: Double? = null,
     /** Tête qui dépasse du bord (repli + appel) : clins d'œil. */
     val peeking: Boolean = false,
+    /** Regard verrouillé sur l'utilisateur (« je te regarde »), en plus des cas automatiques. */
+    val gazeLock: Boolean = false,
 )
 
 /** Rectangle (px écran, ou fraction 0..1 de l'image analysée). */

@@ -84,6 +84,32 @@ object EyeSprites {
         "..###..",
     )
 
+    /** Regard en biais (pupilles vers la gauche ; miroir pour la droite), paupière un peu baissée. */
+    val SIDE = listOf(
+        ".......",
+        ".ggggg.",
+        "#######",
+        "ooo####",
+        "o+o####",
+        "ooo####",
+        "#oo####",
+        ".#####.",
+        "..###..",
+    )
+
+    /** Œil taquin plissé : paupière vert néon bien baissée, pupille dans le coin. */
+    val SMIRK = listOf(
+        ".......",
+        ".......",
+        ".......",
+        "ggggggg",
+        "o+o####",
+        "ooo####",
+        "#oo####",
+        ".#####.",
+        "..###..",
+    )
+
     /** Yeux >< (erreur). */
     val ERROR = listOf(
         "##.....",
@@ -112,6 +138,10 @@ object EyeSprites {
         mode == BubbleMode.LISTENING -> WIDE
         mode == BubbleMode.THINKING -> THINK
         expression == Expression.UNSURE -> SAD
+        // Je te regarde : grands yeux ouverts, pas de « ^^ » même en parlant.
+        expression == Expression.INTENT -> WIDE
+        // Taquine : base ronde, le rendu ajoute œil plissé et regard en biais.
+        expression == Expression.TEASING -> SOFT
         expression == Expression.FOCUSED -> FOCUS
         expression == Expression.CURIOUS -> WIDE
         expression == Expression.HAPPY -> HAPPY

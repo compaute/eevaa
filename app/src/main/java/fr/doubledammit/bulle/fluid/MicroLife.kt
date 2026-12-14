@@ -56,11 +56,31 @@ class MicroLife(private val rng: Random) {
      * `calm` 0..1 : 1 au repos (respiration ample, coups d'œil fréquents),
      * plus bas pendant l'écoute ou la réflexion.
      */
-    fun update(dt: Double, calm: Double) {
+    fun update(dt: Double, calm: Double, lock: Double = 0.0) {
         time += dt
         breath = 0.032 * calm.coerceIn(0.2, 1.0) * sin(time * 2 * PI / breathPeriod)
-        updateBlink(dt)
-        updateGlance(dt, calm)
+        // Regard fixe : elle cligne beaucoup moins (attention soutenue).
+        updateBlink(dt * (1 - 0.65 * lock.coerceIn(0.0, 1.0)))
+        updateGlance(dt * (1 - lock.coerceIn(0.0, 1.0)), calm)
+        updateSqueeze(dt)
+    }
+
+    /** « Mise au point » : les deux paupières se resserrent brièvement à l'entrée du regard fixe. */
+    fun squeeze() {
+        squeezeT = 0.0
+    }
+
+    private var squeezeT = -1.0
+
+    private fun updateSqueeze(dt: Double) {
+        if (squeezeT < 0) return
+        squeezeT += dt
+        // Paupières à mi-hauteur puis réouverture franche, en 0,3 s.
+        val u = (squeezeT / SQUEEZE).coerceIn(0.0, 1.0)
+        val o = 1 - 0.45 * sin(u * PI)
+        openLeft = min(openLeft, o)
+        openRight = min(openRight, o)
+        if (squeezeT >= SQUEEZE) squeezeT = -1.0
     }
 
     /** Nombre de pixels de frémissement à faire naître pendant ce pas (≈ 5 par seconde). */
@@ -153,6 +173,7 @@ class MicroLife(private val rng: Random) {
     }
 
     private companion object {
+        const val SQUEEZE = 0.3
         const val DURATION = 0.16
         const val LAG = 0.07
     }

@@ -3,6 +3,7 @@ package fr.doubledammit.bulle.fluid
 import android.graphics.Canvas
 import android.graphics.Paint
 import fr.doubledammit.bulle.core.BubbleMode
+import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Palette
 import kotlin.math.PI
 import kotlin.math.max
@@ -78,10 +79,10 @@ class SwarmRenderer {
     private fun drawEyes(canvas: Canvas, swarm: FluidSwarm) {
         val alert = swarm.heat > 0.95 && swarm.mood != BubbleMode.THINKING
         // Fermés seulement si les deux yeux le sont ; sinon chaque œil se ferme à son tour (clignement décalé).
-        val sprite = EyeSprites.forState(swarm.mood, swarm.expression, max(swarm.eyeOpenLeft, swarm.eyeOpenRight), alert)
+        val base = EyeSprites.forState(swarm.mood, swarm.expression, max(swarm.eyeOpenLeft, swarm.eyeOpenRight), alert)
+        // « Je te regarde » : yeux plus grands (léger zoom) quand le regard est verrouillé.
+        val sprite = if (swarm.lock > 0.6 && base === EyeSprites.SOFT) EyeSprites.WIDE else base
         val hc = swarm.cell / 2
-        val rows = sprite.size
-        val cols = sprite[0].length
         val gap = 2.0
         // Décalage des pupilles selon le regard (un demi-pixel max).
         val px = swarm.lookX.roundToInt().coerceIn(-1, 1)
@@ -89,12 +90,34 @@ class SwarmRenderer {
         val cells = ArrayList<Triple<Double, Double, Char>>()
         // Inclinaison de la tête (curieux) : un œil un peu plus haut que l'autre.
         val tiltCells = (swarm.tilt * 1.6 * sin(swarm.time * 1.6)).roundToInt()
+        val teasing = swarm.expression == Expression.TEASING && (base === EyeSprites.SOFT || base === EyeSprites.HAPPY)
+        // Œil le plus plissé quand elle est taquine : celui du côté opposé à son regard en biais.
+        val smirkSide = -swarm.teaseDir
         for (side in listOf(-1, 1)) {
             // Clin d'œil (tête qui dépasse) ou clignement décalé : cet œil seul est fermé (trait de paupière).
             val thisOpen = if (side < 0) swarm.eyeOpenLeft else swarm.eyeOpenRight
             val closedHere = (side > 0 && swarm.winking) || (thisOpen < 0.35 && sprite !== EyeSprites.CLOSED)
-            // Œil plissé de curiosité : paupière à mi-hauteur sur un seul œil.
-            val squint = swarm.life.squintSide == side && sprite === EyeSprites.SOFT
+            // Paupière à mi-hauteur : œil plissé curieux, ou « mise au point » à l'entrée du regard fixe.
+            val halfLid = (swarm.life.squintSide == side || thisOpen < 0.75) && (sprite === EyeSprites.SOFT || sprite === EyeSprites.WIDE)
+            // Sprite de cet œil et sens de lecture (le droit est le miroir du gauche, sauf regard en biais).
+            val s: List<String>
+            var mirror = side > 0
+            var shift = true
+            when {
+                closedHere -> s = sprite
+                teasing && swarm.teasePhase == 1 -> {
+                    // Regard en biais : pupilles sur le côté, paupières baissées, une plus que l'autre.
+                    s = if (side == smirkSide) EyeSprites.SMIRK else EyeSprites.SIDE
+                    mirror = swarm.teaseDir > 0
+                    shift = false
+                }
+                // Te regarde avec un œil plissé, l'air de dire « hmm, vraiment ? ».
+                teasing -> s = if (side == smirkSide) EyeSprites.FOCUS else EyeSprites.SOFT
+                halfLid -> s = EyeSprites.FOCUS
+                else -> s = sprite
+            }
+            val rows = s.size
+            val cols = s[0].length
             val grid = if (closedHere) {
                 Array(rows) { r ->
                     CharArray(cols) { k ->
@@ -106,10 +129,9 @@ class SwarmRenderer {
                     }
                 }
             } else {
-                val s = if (squint) EyeSprites.FOCUS else sprite
-                Array(rows) { r -> CharArray(cols) { k -> s[r][if (side < 0) k else cols - 1 - k] } }
+                Array(rows) { r -> CharArray(cols) { k -> s[r][if (mirror) cols - 1 - k else k] } }
             }
-            EyeSprites.shiftPupils(grid, px, py)
+            if (shift) EyeSprites.shiftPupils(grid, px, py)
             val x0 = if (side < 0) -(cols + gap) * hc else gap * hc
             for (r in 0 until rows) for (k in 0 until cols) {
                 val ch = grid[r][k]
@@ -119,8 +141,10 @@ class SwarmRenderer {
                 cells += Triple(x, y, ch)
             }
         }
-        // Contour sombre pour détacher les yeux de la masse violette.
-        freePaint.color = EYE_OUTLINE
+        // Contour sombre pour détacher les yeux de la masse violette ; regard verrouillé : il s'allume
+        // en vert néon et pulse doucement (présence affirmée, micro-ajustements lumineux).
+        val glow = swarm.lock * (0.35 + 0.2 * sin(swarm.time * 5.0))
+        freePaint.color = blend(EYE_OUTLINE, Palette.NEON_GREEN, glow)
         val o = (hc * 1.5).toFloat()
         for ((x, y, _) in cells) canvas.drawRect((x - o).toFloat(), (y - o).toFloat(), (x + o).toFloat(), (y + o).toFloat(), freePaint)
         val h = (hc / 2 + 0.3).toFloat()
@@ -133,7 +157,7 @@ class SwarmRenderer {
             canvas.drawRect(x.toFloat() - h, y.toFloat() - h, x.toFloat() + h, y.toFloat() + h, freePaint)
         }
         // Petites joues orangées sous les yeux : air doux.
-        if (sprite !== EyeSprites.ERROR) {
+        if (base !== EyeSprites.ERROR) {
             freePaint.color = Palette.withAlpha(Palette.ORANGE, 0.45)
             for (side in listOf(-1, 1)) {
                 val bx = swarm.eyeCenterX + side * (cols / 2.0 + gap / 2) * hc
@@ -145,6 +169,13 @@ class SwarmRenderer {
                 }
             }
         }
+    }
+
+    /** Mélange de deux couleurs ARGB opaques (t = 0 → a, 1 → b). */
+    private fun blend(a: Int, b: Int, t: Double): Int {
+        val u = t.coerceIn(0.0, 1.0)
+        fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - u) + ((b shr shift) and 0xFF) * u).toInt() and 0xFF
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     /** Tas aplati contre un bord latéral : fine ondulation de pixels verts qui pulse. */

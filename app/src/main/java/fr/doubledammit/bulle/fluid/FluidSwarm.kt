@@ -146,6 +146,25 @@ class FluidSwarm(
     var focus = 0.0
         private set
 
+    /** « Je te regarde » : intensité du regard verrouillé sur l'utilisateur, 0..1 (lissée). */
+    var lock = 0.0
+        private set
+    private var lockOn = false
+    private var microTimer = 0.0
+    private var microX = 0.0
+    private var microY = 0.0
+
+    /** Air taquin : 0 = te regarde avec un œil plissé, 1 = regard en biais. Côté du biais : -1 / 1. */
+    var teasePhase = 0
+        private set
+    var teaseDir = 1
+        private set
+    private var teaseTimer = 0.0
+    private var wasTeasing = false
+
+    /** Petit sursaut nerveux (décalage vertical qui retombe vite). */
+    private var jolt = 0.0
+
     /** Clin d'œil en cours (œil droit fermé) pendant que la tête dépasse du bord. */
     var winking = false
         private set
@@ -224,7 +243,15 @@ class FluidSwarm(
             BubbleMode.LISTENING -> 0.5
             BubbleMode.THINKING -> 0.3
         }
-        life.update(dt, calm)
+        // Regard fixe : à l'écoute, sur demande, ou quand elle appuie son propos.
+        val lockWanted = v.gazeLock || v.mode == BubbleMode.LISTENING || expression == Expression.INTENT ||
+            (expression == Expression.TEASING && teasePhase == 0)
+        if (lockWanted && !lockOn) life.squeeze()
+        lockOn = lockWanted
+        // Entrée progressive (≈ 0,3 s), sortie plus douce (≈ 0,6 s).
+        lock += ((if (lockWanted) 1.0 else 0.0) - lock) * (1 - exp(-dt * if (lockWanted) 7.0 else 3.5))
+        updateTease(dt)
+        life.update(dt, calm, lock)
         eyeOpen = min(life.openLeft, life.openRight)
         // Clin d'œil quand la tête dépasse du bord (« coucou »).
         if (v.peeking) {
@@ -259,6 +286,22 @@ class FluidSwarm(
                 lookTargetX = 0.8 * cos(time * 2.2)
                 lookTargetY = -0.7
             }
+            expression == Expression.TEASING && teasePhase == 1 -> {
+                // Regard en biais, légèrement par en dessous.
+                lookTargetX = teaseDir.toDouble()
+                lookTargetY = 0.25
+            }
+            lock > 0.3 -> {
+                // « Je te regarde » : droit vers toi, avec de petits ajustements vivants.
+                microTimer -= dt
+                if (microTimer <= 0) {
+                    microTimer = 0.25 + rng.nextDouble() * 0.45
+                    microX = (rng.nextDouble() - 0.5) * 0.5
+                    microY = (rng.nextDouble() - 0.5) * 0.3
+                }
+                lookTargetX = microX
+                lookTargetY = 0.05 + microY
+            }
             expression == Expression.UNSURE -> {
                 // Regard dubitatif : vers le bas et de côté.
                 lookTargetX = 0.6 * sin(time * 0.8)
@@ -278,7 +321,7 @@ class FluidSwarm(
             }
         }
         // Petits coups d'œil sur le côté (sauf regard imposé ou en mouvement), plus discrets en conversation.
-        val glanceAmp = when {
+        val glanceAmp = (1 - lock) * when {
             gx != null && gy != null -> 0.0
             speed > 5 -> 0.0
             v.mode == BubbleMode.IDLE || v.mode == BubbleMode.WANDERING || v.mode == BubbleMode.DOCKED -> 1.0
@@ -358,8 +401,56 @@ class FluidSwarm(
         orange = max(orange, 0.35 * bounce)
 
         val rad = radius * scale
-        offsetX = tilt * rad * 0.16 * sin(time * 1.6)
-        offsetY = -bounce * abs(sin(time * 6.5)) * rad * 0.18 + sag * rad * 0.16
+        // Taquine : la masse penche un peu du côté de son regard en biais.
+        val lean = if (expression == Expression.TEASING) teaseDir * rad * 0.07 * teasePhase else 0.0
+        jolt *= exp(-dt * 14)
+        offsetX = tilt * rad * 0.16 * sin(time * 1.6) + lean
+        offsetY = -bounce * abs(sin(time * 6.5)) * rad * 0.18 + sag * rad * 0.16 - jolt
+    }
+
+    /**
+     * Cycle taquin : te regarde avec un œil plissé (1–1,6 s), puis coup d'œil vif en biais
+     * (0,7–1,1 s) accompagné d'un petit sursaut et d'un glissement de pixels vert / orange, et retour.
+     */
+    private fun updateTease(dt: Double) {
+        val teasing = expression == Expression.TEASING
+        if (teasing && !wasTeasing) {
+            teasePhase = 0
+            teaseTimer = 0.6
+            teaseDir = if (rng.nextBoolean()) 1 else -1
+        }
+        wasTeasing = teasing
+        if (!teasing) {
+            teasePhase = 0
+            return
+        }
+        teaseTimer -= dt
+        if (teaseTimer > 0) return
+        if (teasePhase == 0) {
+            teasePhase = 1
+            teaseTimer = 0.7 + rng.nextDouble() * 0.4
+            if (rng.nextDouble() < 0.35) teaseDir = -teaseDir
+            tease()
+        } else {
+            teasePhase = 0
+            teaseTimer = 1.0 + rng.nextDouble() * 0.6
+        }
+    }
+
+    /** Sursaut nerveux + quelques pixels qui glissent du côté du regard. */
+    private fun tease() {
+        val rad = radius * scale
+        jolt = rad * 0.12
+        repeat(6) { i ->
+            val y = (rng.nextDouble() - 0.5) * rad * 0.8
+            pixels += SwarmPixel(
+                teaseDir * rad * 0.7, y,
+                teaseDir * radius * (1.2 + rng.nextDouble()), (rng.nextDouble() - 0.5) * radius * 0.3,
+                life = 0.5 + rng.nextDouble() * 0.3,
+                tone = if (i % 3 == 0) PixelTone.ORANGE else PixelTone.ENERGY,
+                attraction = 2.5,
+            )
+        }
     }
 
     private fun updateIntro(dt: Double) {
@@ -530,7 +621,12 @@ class FluidSwarm(
                         gravity = radius * 1.2,
                     )
                 }
-                Expression.FOCUSED, Expression.NEUTRAL -> expressionTimer = 0.5
+                Expression.INTENT -> {
+                    // Présence affirmée : fine pulsation vert néon autour du noyau.
+                    expressionTimer = 1.1
+                    ring(8, radius * 0.35, PixelTone.ENERGY, 0.45, rad * 0.9)
+                }
+                Expression.FOCUSED, Expression.NEUTRAL, Expression.TEASING -> expressionTimer = 0.5
             }
         }
 
