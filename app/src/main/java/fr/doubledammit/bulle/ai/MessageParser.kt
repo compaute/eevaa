@@ -10,12 +10,16 @@ object MessageParser {
     private val fence = Regex("^```([\\w#+.\\-]*)[^\\n]*\\n([\\s\\S]*?)^```[ \\t]*$", RegexOption.MULTILINE)
     private val openFence = Regex("^```([\\w#+.\\-]*)[^\\n]*\\n", RegexOption.MULTILINE)
     private val searchLine = Regex("^\\s*RECHERCHE\\s*:\\s*(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+    private val actionLine = Regex("^\\s*ACTION\\s*:\\s*(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+
+    /** Ordre détecté par l'IA (ligne « ACTION: … »), à exécuter par l'appli. */
+    fun action(reply: String): String? = actionLine.find(reply)?.groupValues?.get(1)?.trim()?.trim('«', '»', '"', ' ')?.ifEmpty { null }
 
     /** Requête de recherche web proposée par la vision (ligne « RECHERCHE: … »). */
     fun searchQuery(reply: String): String? = searchLine.findAll(reply).lastOrNull()?.groupValues?.get(1)?.trim()?.ifEmpty { null }
 
-    /** Réponse sans la ligne technique « RECHERCHE: … ». */
-    fun withoutSearchLine(reply: String) = reply.replace(searchLine, "").trim()
+    /** Réponse sans les lignes techniques « RECHERCHE: … » et « ACTION: … ». */
+    fun withoutSearchLine(reply: String) = reply.replace(searchLine, "").replace(actionLine, "").trim()
 
     fun parse(reply: String): List<Segment> {
         val out = ArrayList<Segment>()

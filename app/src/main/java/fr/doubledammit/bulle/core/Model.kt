@@ -35,6 +35,9 @@ sealed interface Posture {
     /** Replié sur un bord latéral : fine ondulation verte. */
     data class Docked(val left: Boolean) : Posture
 
+    /** Rangé en haut (ou en bas), dans le coin le plus proche de sa position. */
+    data class Edge(val top: Boolean) : Posture
+
     /** Au centre de l'écran, immobile. */
     data object Center : Posture
 }

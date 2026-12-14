@@ -16,7 +16,7 @@ data class AppSettings(
     val wanderingEnabled: Boolean = true,
     val wanderDelayMinutes: Int = 2,
     val micEnabled: Boolean = true,
-    val ttsEnabled: Boolean = false,
+    val ttsEnabled: Boolean = true,
     val speechLocale: String = "fr-FR",
 ) {
     companion object {
@@ -54,6 +54,10 @@ class SettingsStore(context: Context) {
     private val keys = SecureKeys(context)
 
     fun load(): AppSettings {
+        // Lecture vocale activée par défaut, y compris pour les réglages déjà enregistrés (une seule fois).
+        if (!prefs.getBoolean("migration_tts_on", false)) {
+            prefs.edit().putBoolean("ttsEnabled", true).putBoolean("migration_tts_on", true).apply()
+        }
         val d = AppSettings()
         fun str(k: String, def: String) = prefs.getString(k, null)?.takeIf { it.isNotBlank() } ?: def
         return AppSettings(

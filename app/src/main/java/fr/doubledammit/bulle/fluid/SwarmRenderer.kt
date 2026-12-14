@@ -2,6 +2,7 @@ package fr.doubledammit.bulle.fluid
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Palette
 import kotlin.math.PI
 import kotlin.math.max
@@ -54,6 +55,7 @@ class SwarmRenderer {
             fluidPaint.color = color(tone, swarm)
             canvas.drawPoints(buffer, 0, pts.size, fluidPaint)
         }
+        if (swarm.eyesVisible) drawEyes(canvas, swarm)
         for (p in swarm.pixels) {
             freePaint.color = Palette.withAlpha(color(p.tone, swarm), p.alpha)
             val s = (cell * 0.92f * p.size.toFloat()) / 2
@@ -62,6 +64,48 @@ class SwarmRenderer {
             canvas.drawRect(x - s, y - s, x + s, y + s, freePaint)
         }
         canvas.restore()
+    }
+
+    /**
+     * Deux petits yeux en pixels au milieu du tas : 3×4 pixels chacun, pupille
+     * qui suit le regard, clignements, yeux écarquillés à l'écoute.
+     */
+    private fun drawEyes(canvas: Canvas, swarm: FluidSwarm) {
+        val c = swarm.cell
+        fun snap(v: Double) = (Math.round(v / c) * c).toFloat()
+        val cx = swarm.eyeCenterX
+        val cy = swarm.eyeCenterY - c * 0.5
+        val rows = if (swarm.eyeOpen < 0.25) 1 else max(2, (4 * swarm.eyeOpen + swarm.eyeWide).roundToInt())
+        val cols = 3
+        val sclera = Palette.TEXT
+        val pupil = when {
+            swarm.heat > 0.95 && swarm.mood != BubbleMode.THINKING -> Palette.ALERT
+            swarm.mood == BubbleMode.THINKING -> Palette.NEON_GREEN
+            else -> Palette.METAL_DARK
+        }
+        val s = c.toFloat() + 0.6f
+        for (side in listOf(-1, 1)) {
+            val ex = cx + side * c * 2.5
+            val left = ex - c * (cols - 1) / 2.0
+            val top = cy - c * (rows - 1) / 2.0
+            freePaint.color = sclera
+            for (r in 0 until rows) for (k in 0 until cols) {
+                val x = snap(left + k * c)
+                val y = snap(top + r * c)
+                canvas.drawRect(x - s / 2, y - s / 2, x + s / 2, y + s / 2, freePaint)
+            }
+            if (rows >= 2) {
+                // Pupille 1×2 qui se déplace dans l'œil selon le regard.
+                val pc = ((swarm.lookX + 1) / 2 * (cols - 1)).roundToInt().coerceIn(0, cols - 1)
+                val pr = ((swarm.lookY + 1) / 2 * (rows - 2)).roundToInt().coerceIn(0, rows - 2)
+                freePaint.color = pupil
+                for (r in pr..pr + 1) {
+                    val x = snap(left + pc * c)
+                    val y = snap(top + r * c)
+                    canvas.drawRect(x - s / 2, y - s / 2, x + s / 2, y + s / 2, freePaint)
+                }
+            }
+        }
     }
 
     /** Tas aplati contre un bord latéral : fine ondulation de pixels verts qui pulse. */

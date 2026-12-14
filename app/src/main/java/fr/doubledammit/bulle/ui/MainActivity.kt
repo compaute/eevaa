@@ -28,6 +28,7 @@ import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.core.Visuals
 import fr.doubledammit.bulle.fluid.BubbleView
 import fr.doubledammit.bulle.fluid.ScanCornersView
+import fr.doubledammit.bulle.system.AppLauncher
 import fr.doubledammit.bulle.system.Box
 import fr.doubledammit.bulle.system.BubbleHost
 import fr.doubledammit.bulle.system.CompanionController
@@ -491,6 +492,11 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
             scanView?.let { root.removeView(it) }
             scanView = null
         }
+    }
+
+    override fun onLaunchApp(name: String): String? {
+        panelBox.removeAllViews()
+        return AppLauncher(this).launch(name)
     }
 
     private companion object {

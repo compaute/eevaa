@@ -106,6 +106,33 @@ class FluidSwarm(
     /** Demi-largeur de la nappe quand le tas est écrasé. */
     var bandHalfWidth = radius * 4
 
+    // ------------------------------------------------------------- Yeux
+    /** Ouverture des paupières 0 (fermées) .. 1 (ouvertes). */
+    var eyeOpen = 1.0
+        private set
+
+    /** Direction du regard, chaque composante dans -1..1. */
+    var lookX = 0.0
+        private set
+    var lookY = 0.0
+        private set
+
+    /** Yeux écarquillés pendant l'écoute (0..1). */
+    var eyeWide = 0.0
+        private set
+    var mood = BubbleMode.IDLE
+        private set
+    private var blinkTimer = 2.5
+    private var blinkT = -1.0
+    private var saccadeTimer = 1.5
+    private var lookTargetX = 0.0
+    private var lookTargetY = 0.0
+
+    /** Centre des deux yeux (au milieu de la masse, ou de la nappe). */
+    val eyeCenterX get() = blobs[0].x * (1 - squash)
+    val eyeCenterY get() = blobs[0].y * (1 - squash)
+    val eyesVisible get() = scale > 0.7
+
     private var waveTimer = 0.0
     private var detachTimer = 0.0
     private var spiralTimer = 0.0
@@ -152,6 +179,56 @@ class FluidSwarm(
         updateBlobs(dt)
         spawn(dt, v)
         updatePixels(dt)
+        updateEyes(dt, v)
+    }
+
+    private fun updateEyes(dt: Double, v: Visuals) {
+        mood = v.mode
+        // Clignement : fermeture puis réouverture en 0,16 s, toutes les 2 à 6 s.
+        if (blinkT >= 0) {
+            blinkT += dt
+            eyeOpen = abs(cos(min(1.0, blinkT / 0.16) * Math.PI))
+            if (blinkT >= 0.16) {
+                blinkT = -1.0
+                eyeOpen = 1.0
+            }
+        } else {
+            blinkTimer -= dt
+            if (blinkTimer <= 0) {
+                blinkT = 0.0
+                // Double clignement de temps en temps.
+                blinkTimer = if (rng.nextDouble() < 0.2) 0.25 else 2.0 + rng.nextDouble() * 4
+            }
+        }
+        // Regard : vers le mouvement, en haut en réfléchissant, droit devant en écoutant, sinon il flâne.
+        val speed = sqrt(v.motionX * v.motionX + v.motionY * v.motionY)
+        when {
+            speed > 5 -> {
+                lookTargetX = v.motionX / speed
+                lookTargetY = v.motionY / speed
+            }
+            v.mode == BubbleMode.THINKING -> {
+                lookTargetX = 0.8 * cos(time * 2.2)
+                lookTargetY = -0.7
+            }
+            v.mode == BubbleMode.LISTENING || v.mode == BubbleMode.SPEAKING -> {
+                lookTargetX = 0.0
+                lookTargetY = 0.1
+            }
+            else -> {
+                saccadeTimer -= dt
+                if (saccadeTimer <= 0) {
+                    saccadeTimer = 1.2 + rng.nextDouble() * 2.5
+                    lookTargetX = rng.nextDouble() * 2 - 1
+                    lookTargetY = (rng.nextDouble() * 2 - 1) * 0.6
+                }
+            }
+        }
+        val k = 1 - exp(-dt * 12)
+        lookX += (lookTargetX - lookX) * k
+        lookY += (lookTargetY - lookY) * k
+        val wideTarget = if (v.mode == BubbleMode.LISTENING) 0.4 + 0.6 * level else 0.0
+        eyeWide += (wideTarget - eyeWide) * (1 - exp(-dt * 8))
     }
 
     // ------------------------------------------------------------ Paramètres

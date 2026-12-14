@@ -9,6 +9,7 @@ sealed interface Command {
     data class SetPosture(val posture: Posture, val confirmation: String) : Command
     data class CaptureScreen(val question: String) : Command
     data class PickImage(val question: String) : Command
+    data class LaunchApp(val appName: String) : Command
     data class Ask(val text: String) : Command
 }
 
@@ -32,25 +33,21 @@ object CommandParser {
         if (t.isEmpty()) return Command.Ask(raw)
         if (t.length <= MAX_POSTURE_LENGTH) posture(t)?.let { return it }
         if (t.length <= MAX_VISUAL_LENGTH) visual(t, raw)?.let { return it }
+        if (t.length <= MAX_POSTURE_LENGTH) launchApp(t)?.let { return it }
         return Command.Ask(raw)
     }
 
     private fun has(t: String, pattern: String) = Regex(pattern).containsMatchIn(t)
 
+    private val verb = "\\b(reste|restes|mets|place|va|vas|bouge|deplace|range|ranges|monte|descends|pose|file|statique|fixe|immobile|ancre|coin)\\b"
+
     private fun posture(t: String): Command.SetPosture? {
         if (has(t, "\\b(ecrase|aplatis|etale|colle)s?\\b") && (has(t, "\\bhaut\\b") || has(t, "\\b(ecrase|aplatis)s? toi$"))) {
             return Command.SetPosture(Posture.SquashedTop, "Je m'écrase en haut.")
         }
-        if (has(t, "\\b(cache|replie|range|planque)s?\\b")) {
-            val left = has(t, "\\bgauche\\b")
-            return Command.SetPosture(Posture.Docked(left), "Je me cache sur le bord.")
-        }
-        if (has(t, "\\b(promene|balade|vadrouille)s?\\b|\\bbouge partout\\b|\\bdeplace toi partout\\b")) {
-            return Command.SetPosture(Posture.Wander, "Je me promène.")
-        }
         val vertical = Regex("\\b(haut|bas)\\b").find(t)?.value
         val horizontal = Regex("\\b(gauche|droite)\\b").find(t)?.value
-        val positional = has(t, "\\b(reste|restes|mets|place|va|vas|bouge|deplace|statique|fixe|immobile|ancre|coin|pose)\\b")
+        val positional = has(t, verb)
         if (vertical != null && horizontal != null && positional) {
             val corner = when {
                 vertical == "haut" && horizontal == "gauche" -> Corner.TOP_LEFT
@@ -60,7 +57,21 @@ object CommandParser {
             }
             return Command.SetPosture(Posture.Pinned(corner), "Je reste ${corner.label}.")
         }
-        if (has(t, "\\b(centre|milieu)\\b") && has(t, "\\b(reviens|reviens|va|vas|mets|place|reste|centre toi|au)\\b")) {
+        // « range-toi en haut », « va en bas », « monte » : coin du haut / du bas le plus proche.
+        if (vertical != null && positional && !has(t, "\\b(cache|replie|planque)s?\\b")) {
+            val top = vertical == "haut"
+            return Command.SetPosture(Posture.Edge(top), if (top) "Je me range en haut." else "Je me range en bas.")
+        }
+        if (has(t, "^(monte|monte toi|remonte)$")) return Command.SetPosture(Posture.Edge(true), "Je me range en haut.")
+        if (has(t, "^(descends|descend|redescends)$")) return Command.SetPosture(Posture.Edge(false), "Je me range en bas.")
+        if (has(t, "\\b(cache|replie|planque)s?\\b") || has(t, "\\b(range|ranges) toi\\b") || has(t, "\\bsur (le|les) (bord|cote)s?\\b")) {
+            val left = has(t, "\\bgauche\\b")
+            return Command.SetPosture(Posture.Docked(left), "Je me cache sur le bord.")
+        }
+        if (has(t, "\\b(promene|balade|vadrouille)s?\\b|\\bbouge partout\\b|\\bdeplace toi partout\\b")) {
+            return Command.SetPosture(Posture.Wander, "Je me promène.")
+        }
+        if (has(t, "\\b(centre|milieu)\\b") && has(t, "\\b(reviens|va|vas|mets|place|reste|centre toi|au)\\b")) {
             return Command.SetPosture(Posture.Center, "Je reviens au centre.")
         }
         if (has(t, "\\barrete de (te promener|bouger|te balader)\\b|\\bne bouge plus\\b|\\breste (la|ici)\\b|\\bressors\\b|\\bsors\\b")) {
@@ -69,12 +80,28 @@ object CommandParser {
         return null
     }
 
+    /** « lance YouTube », « ouvre l'appli WhatsApp », « tu peux ouvrir Spotify ». */
+    private val launch = Regex(
+        "^(?:(?:est ce que )?(?:tu peux|peux tu|stp|s il te plait|bulle)\\s+)*" +
+            "(?:lance|lancer|ouvre|ouvrir|demarre|demarrer|affiche|va sur)\\s+(?:moi\\s+)?" +
+            "(?:l appli(?:cation)?\\s+|l\\s+|la\\s+|le\\s+|les\\s+)?(.+?)(?:\\s+(?:stp|s il te plait|merci))*$",
+    )
+
+    private fun launchApp(t: String): Command.LaunchApp? {
+        val name = launch.find(t)?.groupValues?.get(1)?.trim().orEmpty()
+        if (name.isEmpty() || name.split(" ").size > 4) return null
+        return Command.LaunchApp(name)
+    }
+
     private fun visual(t: String, raw: String): Command? {
         val screen = has(t, "\\bcapture d ecran\\b|\\bscreenshot\\b") ||
             (has(t, "\\becran\\b") && has(t, "\\b(capture|analyse|scanne|scan|lis|regarde|decris|explique|traduis|resume|cherche|recherche|vois|quoi)\\b"))
         if (screen) return Command.CaptureScreen(raw)
-        val image = has(t, "\\b(image|photo|galerie)\\b") &&
-            has(t, "\\b(choisis|choisir|importe|importer|ouvre|ouvrir|analyse|analyser|prends|selectionne|envoie|regarde|recherche)\\b")
+        // « ouvre la galerie » lance l'appli Galerie ; « analyse une photo de la galerie » importe une image.
+        val image = (
+            has(t, "\\b(image|photo)s?\\b") &&
+                has(t, "\\b(choisis|choisir|importe|importer|ouvre|ouvrir|analyse|analyser|prends|selectionne|envoie|regarde|recherche)\\b")
+            ) || (has(t, "\\bgalerie\\b") && has(t, "\\b(choisis|choisir|importe|importer|analyse|analyser|selectionne)\\b"))
         if (image) return Command.PickImage(raw)
         return null
     }

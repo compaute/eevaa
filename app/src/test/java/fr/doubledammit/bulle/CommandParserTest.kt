@@ -34,6 +34,22 @@ class CommandParserTest {
     }
 
     @Test
+    fun rangeToiEnHautEtEnBas() {
+        assertEquals(Posture.Edge(top = true), posture("Range-toi en haut"))
+        assertEquals(Posture.Edge(top = false), posture("mets-toi en bas"))
+        assertEquals(Posture.Edge(top = true), posture("monte"))
+        assertEquals(Posture.Docked(left = false), posture("range-toi"))
+    }
+
+    @Test
+    fun lancerDesApplis() {
+        assertEquals(Command.LaunchApp("youtube"), CommandParser.parse("Lance YouTube"))
+        assertEquals(Command.LaunchApp("whatsapp"), CommandParser.parse("ouvre l'appli WhatsApp"))
+        assertEquals(Command.LaunchApp("spotify"), CommandParser.parse("tu peux ouvrir Spotify s'il te plaît"))
+        assertEquals(Command.LaunchApp("galerie"), CommandParser.parse("ouvre la galerie"))
+    }
+
+    @Test
     fun demandesVisuelles() {
         assertTrue(CommandParser.parse("Analyse l'écran") is Command.CaptureScreen)
         assertTrue(CommandParser.parse("fais une capture d'écran et traduis le texte") is Command.CaptureScreen)

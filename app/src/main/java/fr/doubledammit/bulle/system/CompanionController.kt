@@ -9,6 +9,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import fr.doubledammit.bulle.core.BubbleMode
+import fr.doubledammit.bulle.core.Corner
 import fr.doubledammit.bulle.core.Posture
 import fr.doubledammit.bulle.core.Visuals
 import fr.doubledammit.bulle.fluid.BubbleView
@@ -125,6 +126,14 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
         val l = layout
         val target = when (p) {
             is Posture.Pinned -> l.pinned(p.corner)
+            is Posture.Edge -> l.pinned(
+                when {
+                    p.top && box.centerX < host.screenWidth / 2 -> Corner.TOP_LEFT
+                    p.top -> Corner.TOP_RIGHT
+                    box.centerX < host.screenWidth / 2 -> Corner.BOTTOM_LEFT
+                    else -> Corner.BOTTOM_RIGHT
+                },
+            )
             Posture.Center -> l.center()
             Posture.SquashedTop -> l.squashedTop()
             is Posture.Docked -> l.docked(p.left, box.centerY)

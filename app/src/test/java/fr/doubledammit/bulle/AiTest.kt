@@ -56,6 +56,14 @@ class AiTest {
         assertEquals("Oui voir x et doc.", MessageParser.speakable("**Oui** voir `x` et [doc](https://a.b)."))
     }
 
+    @Test
+    fun ordreDetecteParLIa() {
+        val reply = "ACTION: ouvre YouTube\nJ'ouvre YouTube pour toi."
+        assertEquals("ouvre YouTube", MessageParser.action(reply))
+        assertEquals("J'ouvre YouTube pour toi.", MessageParser.withoutSearchLine(reply))
+        assertNull(MessageParser.action("Il fait beau."))
+    }
+
     private val turns = listOf(ChatTurn(Role.USER, "Que vois-tu ?", ImageData("QUJD")))
 
     @Test

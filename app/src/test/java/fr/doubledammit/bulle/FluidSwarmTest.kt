@@ -112,6 +112,25 @@ class FluidSwarmTest {
     }
 
     @Test
+    fun yeuxQuiClignentEtSuiventLeMouvement() {
+        val s = settled()
+        assertTrue(s.eyesVisible)
+        var minOpen = 1.0
+        var t = 0.0
+        while (t < 8.0) {
+            s.update(dt, idle)
+            minOpen = minOf(minOpen, s.eyeOpen)
+            t += dt
+        }
+        assertTrue("clignement", minOpen < 0.3)
+        simulate(s, Visuals(BubbleMode.WANDERING, motionX = 80.0), 1.0)
+        assertTrue("regarde vers la droite", s.lookX > 0.8)
+        val intro = FluidSwarm(30.0, rng = Random(2))
+        simulate(intro, idle, 0.2)
+        assertFalse("pas d'yeux sur le germe", intro.eyesVisible)
+    }
+
+    @Test
     fun pixelsDetachesSeRefondent() {
         val s = settled()
         simulate(s, idle, 6.0)

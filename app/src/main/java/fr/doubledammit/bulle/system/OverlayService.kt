@@ -433,6 +433,11 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
 
     override fun onScan(active: Boolean) = showScanWindow(active)
 
+    override fun onLaunchApp(name: String): String? {
+        hidePanel()
+        return AppLauncher(this).launch(name)
+    }
+
     companion object {
         const val ACTION_STOP = "fr.doubledammit.bulle.STOP"
         const val ACTION_RELOAD = "fr.doubledammit.bulle.RELOAD"

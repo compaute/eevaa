@@ -51,6 +51,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
         fun onCaptureRequested(question: String)
         fun onPickRequested(question: String)
         fun onScan(active: Boolean)
+
+        /** Lance l'appli nommée ; renvoie son nom affiché, ou null si introuvable. */
+        fun onLaunchApp(name: String): String?
     }
 
     private val store = SettingsStore(context)
@@ -113,27 +116,33 @@ class AssistantSession(context: Context, private val ui: Ui) {
     fun submit(text: String, forceClaude: Boolean = false) {
         val q = text.trim()
         if (q.isEmpty()) return
-        if (!forceClaude) {
-            when (val cmd = CommandParser.parse(q)) {
-                is Command.SetPosture -> {
-                    ui.onPosture(cmd.posture)
-                    ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
-                    reload()
-                    if (settings.ttsEnabled) speaker.speak(cmd.confirmation, settings.speechLocale)
-                    return
-                }
-                is Command.CaptureScreen -> {
-                    ui.onCaptureRequested(q)
-                    return
-                }
-                is Command.PickImage -> {
-                    ui.onPickRequested(q)
-                    return
-                }
-                is Command.Ask -> Unit
-            }
-        }
+        if (!forceClaude && execute(CommandParser.parse(q), q)) return
         ask(q, image = null, imagePath = null, forceClaude = forceClaude)
+    }
+
+    /** Exécute un ordre local ; false si c'est une question pour l'IA. */
+    private fun execute(cmd: Command, question: String): Boolean {
+        reload()
+        when (cmd) {
+            is Command.SetPosture -> {
+                ui.onPosture(cmd.posture)
+                ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                confirm(cmd.confirmation)
+            }
+            is Command.CaptureScreen -> ui.onCaptureRequested(question)
+            is Command.PickImage -> ui.onPickRequested(question)
+            is Command.LaunchApp -> {
+                val label = ui.onLaunchApp(cmd.appName) ?: return false
+                ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                confirm("J'ouvre $label.")
+            }
+            is Command.Ask -> return false
+        }
+        return true
+    }
+
+    private fun confirm(text: String) {
+        if (settings.ttsEnabled) speaker.speak(text, settings.speechLocale)
     }
 
     /** Analyse d'une capture d'écran ou d'une image importée (JPEG). */
@@ -187,6 +196,21 @@ class AssistantSession(context: Context, private val ui: Ui) {
                 busy = false
                 ui.onScan(false)
                 result.onSuccess { answer ->
+                    // L'IA a reconnu un ordre (ouvrir une appli, posture…) : on l'exécute.
+                    val action = if (image == null && target == AiTarget.MAIN) MessageParser.action(answer) else null
+                    if (action != null) {
+                        val cmd = CommandParser.parse(action)
+                        if (cmd !is Command.Ask) {
+                            if (execute(cmd, question)) {
+                                setReply(null)
+                                val said = MessageParser.withoutSearchLine(answer)
+                                if (said.isNotBlank()) confirm(said)
+                            } else if (cmd is Command.LaunchApp) {
+                                localMessage("Je ne trouve pas l'appli « ${cmd.appName} » sur ce téléphone.", isError = false, question = question)
+                            }
+                            return@post
+                        }
+                    }
                     history += ChatTurn(Role.USER, question)
                     history += ChatTurn(Role.ASSISTANT, MessageParser.withoutSearchLine(answer))
                     while (history.size > MAX_HISTORY) history.removeAt(0)
