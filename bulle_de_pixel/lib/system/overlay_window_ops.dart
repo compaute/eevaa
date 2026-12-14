@@ -30,6 +30,18 @@ class OverlayWindowOps {
     return p.x + OverlaySizes.compact / 2 < s.width / 2 ? DockSide.left : DockSide.right;
   }
 
+  /// Place la bulle compacte sur le bord droit, à 40 % de la hauteur de l'écran.
+  Future<void> place() async {
+    final s = await screenSize();
+    await FlutterOverlayWindow.updateOverlay(
+      x: (s.width - OverlaySizes.compact).toInt(),
+      y: (s.height * 0.4).toInt(),
+      width: OverlaySizes.compact,
+      height: OverlaySizes.compact,
+      enableDrag: true,
+    );
+  }
+
   /// Déploie la fenêtre sur toute la largeur (réponse, menu, saisie…).
   Future<void> expand() async {
     _beforeExpand ??= await position();

@@ -75,8 +75,9 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
     _session.addListener(_onSession);
     _ticker = createTicker(_onTick)..start();
     _wanderTimer = Timer.periodic(const Duration(milliseconds: 50), (_) => _wanderStep());
-    // Garantit la taille en dp même si la fenêtre a été créée avec une autre unité.
-    _serialize(() => FlutterOverlayWindow.resizeOverlay(OverlaySizes.compact, OverlaySizes.compact, true));
+    // Taille en dp et position de départ (bord droit, 40 % de la hauteur) :
+    // le plugin ne respecte ni l'unité ni la position passées à showOverlay.
+    _serialize(_ops.place);
   }
 
   @override
