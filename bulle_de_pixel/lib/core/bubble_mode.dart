@@ -27,6 +27,8 @@ class BubbleVisuals {
     this.audioLevel = 0,
     this.heat = 0,
     this.dockSide = DockSide.right,
+    this.motionX = 0,
+    this.motionY = 0,
   });
 
   final BubbleMode mode;
@@ -38,4 +40,8 @@ class BubbleVisuals {
   final double heat;
 
   final DockSide dockSide;
+
+  /// Vitesse de déplacement (pixels logiques / s) : le tas s'étire dans ce sens.
+  final double motionX;
+  final double motionY;
 }

@@ -54,6 +54,9 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
   Timer? _wanderTimer;
   Timer? _unhideTimer;
   bool _stepping = false;
+
+  /// L'animation de lancement n'est jouée qu'une fois par démarrage de la bulle.
+  bool _introPlayed = false;
   double _wanderDir = 1;
 
   _Panel _panel = _Panel.none;
@@ -193,7 +196,11 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
           },
           child: AnimatedBuilder(
             animation: _bubble,
-            builder: (context, _) => PixelBubble(visuals: _bubble.visuals),
+            builder: (context, _) {
+              final intro = !_introPlayed;
+              _introPlayed = true;
+              return PixelBubble(visuals: _bubble.visuals, playIntro: intro);
+            },
           ),
         ),
       );
@@ -226,7 +233,7 @@ class _OverlayScreenState extends State<OverlayScreen> with SingleTickerProvider
               onLongPress: () => _openPanel(_Panel.menu),
               child: AnimatedBuilder(
                 animation: _bubble,
-                builder: (context, _) => PixelBubble(visuals: _bubble.visuals, coreDiameter: 40),
+                builder: (context, _) => PixelBubble(visuals: _bubble.visuals, coreDiameter: 40, playIntro: false),
               ),
             ),
           ),

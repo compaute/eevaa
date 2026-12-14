@@ -33,7 +33,9 @@ jobs:
         run: mkdir -p ~/.android && cp signing/bulle.keystore ~/.android/debug.keystore
 
       - name: Générer le dossier android/
-        run: flutter create --project-name bulle_de_pixel --org fr.doubledammit --platforms android .
+        run: |
+          flutter create --project-name bulle_de_pixel --org fr.doubledammit --platforms android .
+          python3 tool/patch_android.py
 
       - run: flutter pub get
 

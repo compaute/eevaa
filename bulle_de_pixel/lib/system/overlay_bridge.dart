@@ -5,8 +5,8 @@ import '../core/palette.dart';
 
 /// Tailles de la fenêtre flottante, en dp.
 abstract final class OverlaySizes {
-  /// Bulle compacte : noyau 60 dp + halo (facteur 1.7).
-  static const compact = 104;
+  /// Tas de pixels compact : noyau 60 dp + halo et ondes (facteur 2,2).
+  static const compact = 136;
 
   /// Bande lumineuse quand la bulle est repliée sur un bord.
   static const dockWidth = 22;

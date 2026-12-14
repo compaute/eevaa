@@ -43,6 +43,8 @@ class BubbleController extends ChangeNotifier {
   Duration _wanderDelay = const Duration(minutes: 2);
   late DateTime _lastInteraction;
   Offset? _wanderTarget;
+  Offset _prevCenter = Offset.zero;
+  Offset _velocity = Offset.zero;
 
   Size get area => _area;
   Offset get center => _center;
@@ -58,7 +60,15 @@ class BubbleController extends ChangeNotifier {
         audioLevel: _audioLevel,
         heat: _error ? 1 : _heat,
         dockSide: _side,
+        motionX: _velocity.dx,
+        motionY: _velocity.dy,
       );
+
+  /// Les sauts de position (aimantation, repli) ne doivent pas étirer le tas.
+  void _resetMotion() {
+    _prevCenter = _center;
+    _velocity = Offset.zero;
+  }
 
   /// Centre de la zone de fermeture (affichée pendant le glisser).
   Offset get closeZoneCenter => Offset(_area.width / 2, _area.height - 56);
@@ -85,6 +95,7 @@ class BubbleController extends ChangeNotifier {
     } else {
       _center = _mode == BubbleMode.docked ? _dockedCenter(_side, _center.dy) : _clampInside(_center);
     }
+    _resetMotion();
     notifyListeners();
   }
 
@@ -138,6 +149,7 @@ class BubbleController extends ChangeNotifier {
     }
     final side = _center.dx < _area.width / 2 ? DockSide.left : DockSide.right;
     _center = _clampInside(Offset(_edgeX(side), _center.dy));
+    _resetMotion();
     notifyListeners();
     return DragOutcome.snapped;
   }
@@ -147,6 +159,7 @@ class BubbleController extends ChangeNotifier {
     _mode = BubbleMode.docked;
     _wanderTarget = null;
     _center = _dockedCenter(side, _center.dy);
+    _resetMotion();
     notifyListeners();
   }
 
@@ -155,6 +168,7 @@ class BubbleController extends ChangeNotifier {
     _mode = BubbleMode.idle;
     _center = _clampInside(Offset(_edgeX(_side), _center.dy));
     _lastInteraction = _clock();
+    _resetMotion();
     notifyListeners();
   }
 
@@ -201,7 +215,10 @@ class BubbleController extends ChangeNotifier {
   }
 
   void _enterActive(BubbleMode m) {
-    if (_mode == BubbleMode.docked) _center = _clampInside(Offset(_edgeX(_side), _center.dy));
+    if (_mode == BubbleMode.docked) {
+      _center = _clampInside(Offset(_edgeX(_side), _center.dy));
+      _resetMotion();
+    }
     _mode = m;
     _error = false;
     _audioLevel = 0;
@@ -213,7 +230,7 @@ class BubbleController extends ChangeNotifier {
   // ------------------------------------------------------------- Animation
 
   void tick(double dt) {
-    if (_area.isEmpty) return;
+    if (_area.isEmpty || dt <= 0) return;
     var changed = false;
 
     if (_mode == BubbleMode.thinking) {
@@ -243,6 +260,13 @@ class BubbleController extends ChangeNotifier {
       }
       changed = true;
     }
+
+    // Vitesse lissée (promenade et glisser-déposer) pour étirer le tas.
+    final measured = (_center - _prevCenter) / dt;
+    _prevCenter = _center;
+    final next = Offset.lerp(_velocity, measured, 1 - math.exp(-dt * 10))!;
+    if ((next - _velocity).distance > 0.5 || next.distance > 0.5) changed = true;
+    _velocity = next.distance < 0.5 ? Offset.zero : next;
 
     if (changed) notifyListeners();
   }

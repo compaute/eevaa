@@ -1,6 +1,8 @@
 # Bulle de Pixel – V1 Android (Flutter)
 
-Assistant IA en forme de bulle de pixels animée (violet / vert néon / orange).
+Assistant IA en forme de tas de pixels liquide (violet / vert néon / orange) :
+un amas de métaballes pixelisées qui s'étire, se déforme, lâche des gouttelettes
+et réagit à la voix.
 Elle flotte par-dessus les autres applis, se replie sur le bord, s'active au
 toucher ou à la voix, répond via OpenAI ou Gemini et délègue le code et les
 analyses lourdes à Claude.
@@ -64,6 +66,14 @@ lib/
 
 La V2 (iOS, desktop) peut réutiliser `core/`, `visual/`, `ai/`, `assistant/`
 et `ui/` ; seules `system/` et `audio/` sont propres à Android.
+
+## Mises à jour
+
+Chaque envoi sur `main` construit un APK et le publie dans les Releases
+(`v1.0.N`, numéro de build N). Au lancement, l'appli compare son numéro de
+build à la dernière release, télécharge l'APK et ouvre l'installeur Android
+(une confirmation « Installer » reste obligatoire). Tous les APK sont signés
+avec `signing/bulle.keystore`, sinon Android refuserait la mise à jour.
 
 ## Limites connues de la V1
 

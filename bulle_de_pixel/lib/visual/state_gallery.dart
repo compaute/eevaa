@@ -46,10 +46,13 @@ class _StateGalleryState extends State<StateGallery> with SingleTickerProviderSt
               child: mode == BubbleMode.docked
                   ? const Align(alignment: Alignment.centerRight, child: DockHalo(side: DockSide.right))
                   : PixelBubble(
+                      coreDiameter: 46,
                       visuals: BubbleVisuals(
                         mode: mode,
                         audioLevel: mode == BubbleMode.listening ? _liveAudio : 0,
                         heat: mode == BubbleMode.thinking ? _heat : 0,
+                        // Promenade : glissement simulé de gauche à droite.
+                        motionX: mode == BubbleMode.wandering ? 45 * math.sin(_voice.value * math.pi * 2) : 0,
                       ),
                     ),
             ),
