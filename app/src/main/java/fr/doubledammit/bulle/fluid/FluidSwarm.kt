@@ -1,6 +1,7 @@
 package fr.doubledammit.bulle.fluid
 
 import fr.doubledammit.bulle.core.BubbleMode
+import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Visuals
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -28,6 +29,8 @@ class SwarmPixel(
     var attraction: Double = 0.0,
     val swirl: Double = 0.0,
     val size: Double = 1.0,
+    /** Gravité vers le bas (pixels qui « coulent » quand le tas est perplexe). */
+    val gravity: Double = 0.0,
 ) {
     val maxLife = life
     val alpha get() = (life / maxLife).coerceIn(0.0, 1.0)
@@ -122,6 +125,25 @@ class FluidSwarm(
         private set
     var mood = BubbleMode.IDLE
         private set
+
+    /** Expression courante (ton de la réponse) et ses effets lissés 0..1. */
+    var expression = Expression.NEUTRAL
+        private set
+    var bounce = 0.0
+        private set
+    var sag = 0.0
+        private set
+    var tilt = 0.0
+        private set
+    var focus = 0.0
+        private set
+
+    /** Clin d'œil en cours (œil droit fermé) pendant que la tête dépasse du bord. */
+    var winking = false
+        private set
+    private var winkTimer = 3.0
+    private var winkLeft = 0.0
+    private var expressionTimer = 0.0
     private var blinkTimer = 2.5
     private var blinkT = -1.0
     private var saccadeTimer = 1.5
@@ -129,8 +151,13 @@ class FluidSwarm(
     private var lookTargetY = 0.0
 
     /** Centre des deux yeux (au milieu de la masse, ou de la nappe). */
+    /** Les yeux suivent le noyau (qui porte déjà rebond, affaissement et inclinaison, avec un léger retard liquide). */
     val eyeCenterX get() = blobs[0].x * (1 - squash)
     val eyeCenterY get() = blobs[0].y * (1 - squash)
+
+    /** Décalage global de la masse (rebond, affaissement, inclinaison). */
+    private var offsetX = 0.0
+    private var offsetY = 0.0
     val eyesVisible get() = scale > 0.7
 
     private var waveTimer = 0.0
@@ -200,9 +227,31 @@ class FluidSwarm(
                 blinkTimer = if (rng.nextDouble() < 0.2) 0.25 else 2.0 + rng.nextDouble() * 4
             }
         }
-        // Regard : vers le mouvement, en haut en réfléchissant, droit devant en écoutant, sinon il flâne.
+        // Clin d'œil quand la tête dépasse du bord (« coucou »).
+        if (v.peeking) {
+            if (winkLeft > 0) {
+                winkLeft -= dt
+            } else {
+                winkTimer -= dt
+                if (winkTimer <= 0) {
+                    winkLeft = 0.35
+                    winkTimer = 2.5 + rng.nextDouble() * 3
+                }
+            }
+        } else {
+            winkLeft = 0.0
+        }
+        winking = winkLeft > 0
+
+        // Regard : imposé, vers le mouvement, en haut en réfléchissant, droit devant en écoutant, sinon il flâne.
         val speed = sqrt(v.motionX * v.motionX + v.motionY * v.motionY)
+        val gx = v.gazeX
+        val gy = v.gazeY
         when {
+            gx != null && gy != null -> {
+                lookTargetX = gx
+                lookTargetY = gy
+            }
             speed > 5 -> {
                 lookTargetX = v.motionX / speed
                 lookTargetY = v.motionY / speed
@@ -210,6 +259,11 @@ class FluidSwarm(
             v.mode == BubbleMode.THINKING -> {
                 lookTargetX = 0.8 * cos(time * 2.2)
                 lookTargetY = -0.7
+            }
+            expression == Expression.UNSURE -> {
+                // Regard dubitatif : vers le bas et de côté.
+                lookTargetX = 0.6 * sin(time * 0.8)
+                lookTargetY = 0.8
             }
             v.mode == BubbleMode.LISTENING || v.mode == BubbleMode.SPEAKING -> {
                 lookTargetX = 0.0
@@ -262,6 +316,7 @@ class FluidSwarm(
         orange += (p[6] - orange) * k
         heat += (v.heat - heat) * (1 - exp(-dt * 4))
         flash = max(0.0, flash - dt * 2.4)
+        updateExpression(dt, v)
         val squashTarget = if (v.mode == BubbleMode.SQUASHED) 1.0 else 0.0
         squash += (squashTarget - squash) * (1 - exp(-dt * 4))
 
@@ -272,6 +327,30 @@ class FluidSwarm(
         stretchX += (-v.motionX * s - stretchX) * kst
         stretchY += (-v.motionY * s - stretchY) * kst
         angle += spin * dt
+    }
+
+    /**
+     * Effets de l'expression : rebond (enthousiaste), affaissement et lenteur
+     * (perplexe), inclinaison (curieux, écoute), calme structuré (concentré).
+     */
+    private fun updateExpression(dt: Double, v: Visuals) {
+        expression = when {
+            v.mode == BubbleMode.LISTENING && v.expression == Expression.NEUTRAL -> Expression.CURIOUS
+            else -> v.expression
+        }
+        val k = 1 - exp(-dt * 4)
+        bounce += ((if (expression == Expression.HAPPY) 1.0 else 0.0) - bounce) * k
+        sag += ((if (expression == Expression.UNSURE) 1.0 else 0.0) - sag) * (1 - exp(-dt * 2))
+        tilt += ((if (expression == Expression.CURIOUS) 1.0 else 0.0) - tilt) * k
+        focus += ((if (expression == Expression.FOCUSED) 1.0 else 0.0) - focus) * k
+        // Perplexe : tout ralentit ; concentré : mouvement posé et régulier.
+        spin *= 1 - 0.5 * sag * min(1.0, dt * 10) - 0.4 * focus * min(1.0, dt * 10)
+        agitation *= 1 - 0.6 * focus * min(1.0, dt * 10)
+        orange = max(orange, 0.35 * bounce)
+
+        val rad = radius * scale
+        offsetX = tilt * rad * 0.16 * sin(time * 1.6)
+        offsetY = -bounce * abs(sin(time * 6.5)) * rad * 0.18 + sag * rad * 0.16
     }
 
     private fun updateIntro(dt: Double) {
@@ -349,6 +428,9 @@ class FluidSwarm(
                 val bandR = bandHalfWidth * 2 / (n - 1) * 0.62
                 r += (bandR - r) * squash
             }
+            // Perplexe : la masse s'affaisse (plus large, plus basse).
+            tx = tx * (1 + 0.12 * sag) + offsetX * (1 - squash)
+            ty = ty * (1 - 0.28 * sag) + offsetY * (1 - squash)
             b.x += (tx - b.x) * follow
             b.y += (ty - b.y) * follow
             b.r = r
@@ -400,6 +482,32 @@ class FluidSwarm(
             waveTimer = 0.0
         }
 
+        // Expressions : ondulations (curieux), impulsions vert/orange (enthousiaste), pixels qui coulent (perplexe).
+        expressionTimer -= dt
+        if (expressionTimer <= 0) {
+            when (expression) {
+                Expression.CURIOUS -> {
+                    expressionTimer = 0.9
+                    ring(8, radius * 0.7, PixelTone.ENERGY, 0.5, rad)
+                }
+                Expression.HAPPY -> {
+                    expressionTimer = 0.45
+                    ring(10, radius * 1.4, if (rng.nextBoolean()) PixelTone.ENERGY else PixelTone.ORANGE, 0.45, rad)
+                }
+                Expression.UNSURE -> {
+                    expressionTimer = 0.3
+                    val x = (rng.nextDouble() - 0.5) * rad
+                    pixels += SwarmPixel(
+                        x + offsetX, rad * 0.75 + offsetY, 0.0, radius * 0.2,
+                        life = 1.3,
+                        tone = if (rng.nextDouble() < 0.7) PixelTone.VIOLET else PixelTone.ACCENT,
+                        gravity = radius * 1.2,
+                    )
+                }
+                Expression.FOCUSED, Expression.NEUTRAL -> expressionTimer = 0.5
+            }
+        }
+
         // Réflexion : pixels aspirés en spirale dans le vortex.
         if (vortex > 0.5) {
             spiralTimer -= dt
@@ -440,6 +548,7 @@ class FluidSwarm(
                 p.vx += -p.y / d * p.swirl * dt
                 p.vy += p.x / d * p.swirl * dt
             }
+            p.vy += p.gravity * dt
             p.vx *= drag
             p.vy *= drag
             p.x += p.vx * dt

@@ -24,6 +24,9 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
     /** Repli sur un bord : dessine l'ondulation au lieu du tas. */
     var dockLeft: Boolean? = null
 
+    /** Tête qui dépasse du bord (gauche = true) : le tas est centré près du bord de la vue. */
+    var peekLeft: Boolean? = null
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         running = true
@@ -54,6 +57,13 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
                 canvas, width.toFloat(), height.toFloat(), dock, swarm.time,
                 swarm.cell.toFloat() * 1.1f, visuals.heat >= 0.99,
             )
+            return
+        }
+        val peek = peekLeft
+        if (peek != null) {
+            // Seule une petite tête sort du bord : le centre du tas est collé au bord de l'écran.
+            val cx = if (peek) width * 0.2f else width * 0.8f
+            renderer.drawSwarm(canvas, swarm, cx, height / 2f, width.toFloat(), height / 2f)
             return
         }
         renderer.drawSwarm(canvas, swarm, width / 2f, height / 2f, width / 2f, height / 2f)

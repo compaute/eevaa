@@ -1,6 +1,7 @@
 package fr.doubledammit.bulle.fluid
 
 import fr.doubledammit.bulle.core.BubbleMode
+import fr.doubledammit.bulle.core.Expression
 
 /**
  * Sprites des yeux (œil gauche ; le droit est son miroir), sur une grille
@@ -57,6 +58,32 @@ object EyeSprites {
         "#.......#",
     )
 
+    /** Paupière vert néon à mi-hauteur, regard droit (concentré, code). */
+    val FOCUS = listOf(
+        ".......",
+        ".......",
+        "ggggggg",
+        "#ooooo#",
+        "#oo+oo#",
+        "##ooo##",
+        ".#####.",
+        "..###..",
+        ".......",
+    )
+
+    /** Sourcils tombants, petites pupilles basses (perplexe, « je ne sais pas »). */
+    val SAD = listOf(
+        ".....gg",
+        "...gg..",
+        "..###..",
+        ".#####.",
+        "##+####",
+        "#ooo###",
+        "#ooo###",
+        ".#####.",
+        "..###..",
+    )
+
     /** Yeux >< (erreur). */
     val ERROR = listOf(
         "##.....",
@@ -79,11 +106,15 @@ object EyeSprites {
         ".......",
     )
 
-    fun forState(mode: BubbleMode, eyeOpen: Double, alert: Boolean): List<String> = when {
+    fun forState(mode: BubbleMode, expression: Expression, eyeOpen: Double, alert: Boolean): List<String> = when {
         eyeOpen < 0.35 -> CLOSED
         alert -> ERROR
         mode == BubbleMode.LISTENING -> WIDE
         mode == BubbleMode.THINKING -> THINK
+        expression == Expression.UNSURE -> SAD
+        expression == Expression.FOCUSED -> FOCUS
+        expression == Expression.CURIOUS -> WIDE
+        expression == Expression.HAPPY -> HAPPY
         mode == BubbleMode.SPEAKING -> HAPPY
         else -> SOFT
     }

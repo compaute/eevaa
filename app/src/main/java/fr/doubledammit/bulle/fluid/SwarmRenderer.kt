@@ -77,7 +77,7 @@ class SwarmRenderer {
      */
     private fun drawEyes(canvas: Canvas, swarm: FluidSwarm) {
         val alert = swarm.heat > 0.95 && swarm.mood != BubbleMode.THINKING
-        val sprite = EyeSprites.forState(swarm.mood, swarm.eyeOpen, alert)
+        val sprite = EyeSprites.forState(swarm.mood, swarm.expression, swarm.eyeOpen, alert)
         val hc = swarm.cell / 2
         val rows = sprite.size
         val cols = sprite[0].length
@@ -86,15 +86,30 @@ class SwarmRenderer {
         val px = swarm.lookX.roundToInt().coerceIn(-1, 1)
         val py = swarm.lookY.roundToInt().coerceIn(-1, 1)
         val cells = ArrayList<Triple<Double, Double, Char>>()
+        // Inclinaison de la tête (curieux) : un œil un peu plus haut que l'autre.
+        val tiltCells = (swarm.tilt * 1.6 * sin(swarm.time * 1.6)).roundToInt()
         for (side in listOf(-1, 1)) {
-            val grid = Array(rows) { r -> CharArray(cols) { k -> sprite[r][if (side < 0) k else cols - 1 - k] } }
+            // Clin d'œil : l'œil droit se ferme (trait de paupière) quand la tête dépasse du bord.
+            val grid = if (side > 0 && swarm.winking) {
+                Array(rows) { r ->
+                    CharArray(cols) { k ->
+                        when {
+                            r == rows / 2 -> '#'
+                            r == rows / 2 + 1 && k in 1 until cols - 1 -> '#'
+                            else -> '.'
+                        }
+                    }
+                }
+            } else {
+                Array(rows) { r -> CharArray(cols) { k -> sprite[r][if (side < 0) k else cols - 1 - k] } }
+            }
             EyeSprites.shiftPupils(grid, px, py)
             val x0 = if (side < 0) -(cols + gap) * hc else gap * hc
             for (r in 0 until rows) for (k in 0 until cols) {
                 val ch = grid[r][k]
                 if (ch == '.') continue
                 val x = Math.round((swarm.eyeCenterX + x0 + k * hc) / hc) * hc
-                val y = Math.round((swarm.eyeCenterY + (r - rows / 2.0) * hc) / hc) * hc
+                val y = Math.round((swarm.eyeCenterY + (r - rows / 2.0 + side * tiltCells) * hc) / hc) * hc
                 cells += Triple(x, y, ch)
             }
         }

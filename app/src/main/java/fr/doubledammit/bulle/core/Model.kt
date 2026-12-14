@@ -42,6 +42,15 @@ sealed interface Posture {
     data object Center : Posture
 }
 
+/** Ton / humeur exprimés par le tas (yeux, rebond, affaissement…). */
+enum class Expression(val label: String) {
+    NEUTRAL("Neutre"),
+    CURIOUS("Curieux"),
+    HAPPY("Enthousiaste"),
+    FOCUSED("Concentré"),
+    UNSURE("Perplexe"),
+}
+
 /** Paramètres visuels instantanés consommés par le moteur de fluide. */
 data class Visuals(
     val mode: BubbleMode,
@@ -49,4 +58,18 @@ data class Visuals(
     val heat: Double = 0.0,
     val motionX: Double = 0.0,
     val motionY: Double = 0.0,
+    val expression: Expression = Expression.NEUTRAL,
+    /** Regard imposé (-1..1), sinon le regard suit le mouvement ou flâne. */
+    val gazeX: Double? = null,
+    val gazeY: Double? = null,
+    /** Tête qui dépasse du bord (repli + appel) : clins d'œil. */
+    val peeking: Boolean = false,
 )
+
+/** Rectangle (px écran, ou fraction 0..1 de l'image analysée). */
+data class Zone(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    val width get() = right - left
+    val height get() = bottom - top
+    val centerX get() = (left + right) / 2
+    val centerY get() = (top + bottom) / 2
+}
