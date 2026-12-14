@@ -22,10 +22,31 @@ data class AppSettings(
     val voiceName: String = "",
     /** Dire « Bulle » active l'écoute (micro en écoute permanente quand la bulle est affichée). */
     val wakeWordEnabled: Boolean = true,
+    /** Après une réponse lue à voix haute (question posée à la voix), le micro reste ouvert pour enchaîner. */
+    val followUpListening: Boolean = true,
+    /** Voix naturelle par IA (Gemini TTS) ; sinon, ou sans clé Gemini, voix Android. */
+    val naturalVoice: Boolean = true,
+    val geminiVoice: String = DEFAULT_GEMINI_VOICE,
+    val personality: Personality = Personality.DEFAULT,
+    /** Traits de caractère ajoutés par l'utilisateur (texte libre, optionnel). */
+    val personalityCustom: String = "",
 ) {
     companion object {
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+        /** Voix Gemini TTS proposées (nom → caractère, d'après la documentation Google). */
+        const val DEFAULT_GEMINI_VOICE = "Leda"
+        val GEMINI_VOICES = linkedMapOf(
+            "Leda" to "jeune",
+            "Aoede" to "légère",
+            "Sulafat" to "chaleureuse",
+            "Vindemiatrix" to "douce",
+            "Achernar" to "tendre",
+            "Laomedeia" to "enjouée",
+            "Kore" to "assurée",
+            "Puck" to "pétillante",
+        )
 
         /** Modèles retirés par les fournisseurs : remplacés au chargement. */
         val RETIRED_MODELS = setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
@@ -80,6 +101,11 @@ class SettingsStore(context: Context) {
             speechLocale = str("speechLocale", d.speechLocale),
             voiceName = prefs.getString("voiceName", "").orEmpty(),
             wakeWordEnabled = prefs.getBoolean("wakeWordEnabled", d.wakeWordEnabled),
+            followUpListening = prefs.getBoolean("followUpListening", d.followUpListening),
+            naturalVoice = prefs.getBoolean("naturalVoice", d.naturalVoice),
+            geminiVoice = str("geminiVoice", d.geminiVoice),
+            personality = Personality.of(prefs.getString("personality", null)),
+            personalityCustom = prefs.getString("personalityCustom", "").orEmpty(),
         )
     }
 
@@ -99,6 +125,11 @@ class SettingsStore(context: Context) {
             .putString("speechLocale", s.speechLocale)
             .putString("voiceName", s.voiceName)
             .putBoolean("wakeWordEnabled", s.wakeWordEnabled)
+            .putBoolean("followUpListening", s.followUpListening)
+            .putBoolean("naturalVoice", s.naturalVoice)
+            .putString("geminiVoice", s.geminiVoice)
+            .putString("personality", s.personality.name)
+            .putString("personalityCustom", s.personalityCustom)
             .apply()
     }
 

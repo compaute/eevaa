@@ -20,6 +20,9 @@ import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
 import fr.doubledammit.bulle.core.MainProvider
 import fr.doubledammit.bulle.core.Palette
+import fr.doubledammit.bulle.core.voiceStyle
+import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.Personality
 import fr.doubledammit.bulle.core.SettingsStore
 import fr.doubledammit.bulle.system.OverlayService
 
@@ -97,19 +100,76 @@ class SettingsActivity : Activity() {
             })
         })
 
-        col.addView(Ui.title(this, "Voix"))
+        col.addView(Ui.title(this, "Voix et conversation"))
         val mic = switch("Micro (tap court sur la bulle)", s.micEnabled)
         val wake = switch("Dire « Bulle » pour l'activer (micro en écoute quand la bulle est affichée)", s.wakeWordEnabled)
         val tts = switch("Lecture vocale des réponses (sans fenêtre de texte quand tu parles)", s.ttsEnabled)
+        val follow = switch("Rester à l'écoute après sa réponse pour continuer la discussion (dis « merci » ou ne dis rien pour finir)", s.followUpListening)
         val locale = field("Langue (ex. fr-FR)", s.speechLocale)
-        listOf(mic, wake, tts, locale).forEach { col.addView(it) }
+        listOf(mic, wake, tts, follow, locale).forEach { col.addView(it) }
 
-        // Choix de la voix : la meilleure voix disponible est proposée en premier.
+        col.addView(Ui.title(this, "Personnalité"))
+        val personalities = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
+        val personalityButtons = Personality.entries.associateWith { p ->
+            RadioButton(this).apply {
+                text = p.label
+                setTextColor(Palette.TEXT)
+                id = 100 + p.ordinal
+                personalities.addView(this)
+            }
+        }
+        personalities.check(personalityButtons.getValue(s.personality).id)
+        col.addView(personalities)
+        val custom = field("Traits en plus (optionnel, ex. « fan de jeux vidéo, un peu taquine »)", s.personalityCustom)
+        col.addView(custom)
+        fun chosenPersonality() = Personality.entries.firstOrNull { personalityButtons.getValue(it).id == personalities.checkedRadioButtonId }
+            ?: Personality.DEFAULT
+
+        col.addView(Ui.title(this, "Voix naturelle (IA)"))
+        val natural = switch("Voix naturelle Gemini (plus humaine, intonation selon l'émotion ; utilise la clé Gemini, en ligne)", s.naturalVoice)
+        col.addView(natural)
+        var geminiVoice = s.geminiVoice
+        fun voiceText(v: String) = "Voix IA : $v" + (AppSettings.GEMINI_VOICES[v]?.let { " ($it)" } ?: "")
+        val geminiVoiceLabel = Ui.text(this, voiceText(geminiVoice), 14f)
+        col.addView(geminiVoiceLabel)
+
+        val sample = "Coucou, c'est Bulle ! Tu m'entends bien ? Dis-moi ce qui te ferait plaisir."
+        fun test(androidVoice: String) {
+            val key = geminiKey.input.text.toString().trim()
+            speaker.natural = if (natural.isChecked && key.isNotEmpty()) Speaker.Natural(key, geminiVoice) else null
+            speaker.onDone = {
+                speaker.lastNaturalError?.let {
+                    Toast.makeText(this, "Voix naturelle indisponible, voix Android utilisée : $it", Toast.LENGTH_LONG).show()
+                }
+            }
+            speaker.speak(
+                sample, locale.input.text.toString().ifBlank { "fr-FR" }, androidVoice,
+                voiceStyle(chosenPersonality(), Expression.HAPPY),
+            )
+        }
+
+        // Voix Android : secours hors ligne ou sans clé Gemini.
         var voiceName = s.voiceName
-        val voiceLabel = Ui.text(this, "Voix : automatique (la plus naturelle)", 14f)
+        val voiceLabel = Ui.text(this, "Voix Android (secours) : automatique", 14f)
+
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Changer de voix IA") {
+                val names = AppSettings.GEMINI_VOICES.keys.toList()
+                android.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Voix IA")
+                    .setItems(names.map { voiceText(it).removePrefix("Voix IA : ") }.toTypedArray()) { _, which ->
+                        geminiVoice = names[which]
+                        geminiVoiceLabel.text = voiceText(geminiVoice)
+                        test(voiceName)
+                    }
+                    .show()
+            })
+            addView(Ui.button(this@SettingsActivity, "Tester", Palette.LIME) { test(voiceName) })
+        })
+
         col.addView(voiceLabel)
         col.addView(Ui.row(this).apply {
-            addView(Ui.button(this@SettingsActivity, "Changer de voix") {
+            addView(Ui.button(this@SettingsActivity, "Changer de voix Android") {
                 val voices = speaker.voices(locale.input.text.toString().ifBlank { "fr-FR" })
                 if (voices.isEmpty()) {
                     Toast.makeText(this@SettingsActivity, "Aucune voix trouvée : installe les voix françaises de « Services vocaux Google ».", Toast.LENGTH_LONG).show()
@@ -120,19 +180,17 @@ class SettingsActivity : Activity() {
                     q + v.name + if (v.isNetworkConnectionRequired) " (en ligne)" else ""
                 }
                 android.app.AlertDialog.Builder(this@SettingsActivity)
-                    .setTitle("Voix")
+                    .setTitle("Voix Android")
                     .setItems(names.toTypedArray()) { _, which ->
                         voiceName = if (which == 0) "" else voices[which - 1].name
-                        voiceLabel.text = "Voix : " + names[which]
-                        speaker.speak("Salut, c'est Bulle. Voilà ma voix.", locale.input.text.toString().ifBlank { "fr-FR" }, voiceName)
+                        voiceLabel.text = "Voix Android (secours) : " + names[which]
+                        speaker.natural = null
+                        speaker.speak(sample, locale.input.text.toString().ifBlank { "fr-FR" }, voiceName)
                     }
                     .show()
             })
-            addView(Ui.button(this@SettingsActivity, "Tester", Palette.LIME) {
-                speaker.speak("Salut, c'est Bulle. Voilà ma voix.", locale.input.text.toString().ifBlank { "fr-FR" }, voiceName)
-            })
         })
-        if (voiceName.isNotBlank()) voiceLabel.text = "Voix : $voiceName"
+        if (voiceName.isNotBlank()) voiceLabel.text = "Voix Android (secours) : $voiceName"
 
         col.addView(
             Ui.text(
@@ -161,6 +219,11 @@ class SettingsActivity : Activity() {
                     speechLocale = locale.input.value("fr-FR"),
                     voiceName = voiceName,
                     wakeWordEnabled = wake.isChecked,
+                    followUpListening = follow.isChecked,
+                    naturalVoice = natural.isChecked,
+                    geminiVoice = geminiVoice,
+                    personality = chosenPersonality(),
+                    personalityCustom = custom.input.text.toString().trim(),
                 ),
             )
             store.saveKeys(

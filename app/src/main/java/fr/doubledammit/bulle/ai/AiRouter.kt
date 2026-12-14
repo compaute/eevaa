@@ -58,6 +58,7 @@ object AiRouter {
 }
 
 object Prompts {
+    /** Règles de l'assistant principal (la personnalité est ajoutée devant, voir [forMain]). */
     const val MAIN = "Tu es Bulle, un assistant vocal sur un téléphone Android. Réponds en français, " +
         "de façon claire et brève (2 à 4 phrases), sans tableaux ni mise en forme lourde : ta réponse peut " +
         "être lue à voix haute. Si on te demande du code ou une analyse longue, réponds en quelques phrases " +
@@ -69,6 +70,22 @@ object Prompts {
         "« écrase-toi en haut », « promène-toi », « cache-toi à gauche », « cache-toi à droite », " +
         "« reviens au centre », « ne bouge plus », « analyse l'écran », « analyse une image ». " +
         "Ajoute ensuite une phrase courte de confirmation. Sinon, pas de ligne ACTION."
+
+    /** Question posée à la voix : la réponse sera dite, pas lue. */
+    const val SPOKEN = "La question t'a été posée à voix haute et ta réponse sera dite par synthèse vocale : " +
+        "réponds comme à l'oral, sans listes, sans symboles ni émojis, en une à trois phrases. " +
+        "La conversation peut continuer : tu te souviens de ce qui vient d'être dit."
+
+    private const val MAIN_IDENTITY = "Tu es Bulle, un assistant vocal sur un téléphone Android."
+
+    /** Prompt principal avec la personnalité choisie à la place de l'identité neutre. */
+    fun forMain(persona: String, spoken: Boolean): String {
+        val base = MAIN.replace(MAIN_IDENTITY, persona)
+        return if (spoken) base + "\n" + SPOKEN else base
+    }
+
+    /** Vision et Claude gardent leurs règles ; la personnalité colore seulement le ton. */
+    fun withPersona(rules: String, persona: String) = rules + "\nTon et caractère à adopter : " + persona
 
     const val CLAUDE = "Tu es appelé par Bulle, un assistant mobile, pour une tâche complexe (code, débogage, " +
         "analyse). Réponds en français. Va à l'essentiel : la réponse s'affiche sur un écran de téléphone. " +

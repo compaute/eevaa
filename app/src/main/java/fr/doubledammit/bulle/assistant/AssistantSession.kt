@@ -26,6 +26,9 @@ import fr.doubledammit.bulle.core.SettingsStore
 import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Zone
 import fr.doubledammit.bulle.ai.ToneDetector
+import fr.doubledammit.bulle.core.personaText
+import fr.doubledammit.bulle.core.voiceStyle
+import fr.doubledammit.bulle.command.FollowUp
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -102,12 +105,23 @@ class AssistantSession(context: Context, private val ui: Ui) {
         private set
     val isListening get() = voice.isListening && !wakeListening
 
+    /** La réponse en cours vient d'une question à la voix : écouter la suite après l'avoir dite. */
+    private var followUp = false
+
     init {
         speaker.onDone = {
-            // Fin de la lecture d'une réponse sans fenêtre : retour au repos.
-            if (reply == null && !busy && !voice.isListening) {
-                ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
-                scheduleWake()
+            when {
+                busy || voice.isListening -> Unit
+                // Conversation : le micro reste ouvert pour enchaîner sans redire « Bulle ».
+                followUp -> {
+                    followUp = false
+                    listenFollowUp()
+                }
+                // Fin de la lecture d'une réponse sans fenêtre : retour au repos.
+                reply == null -> {
+                    ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                    scheduleWake()
+                }
             }
         }
     }
@@ -115,6 +129,14 @@ class AssistantSession(context: Context, private val ui: Ui) {
     fun reload() {
         settings = store.load()
         keys = store.loadKeys()
+        // Voix naturelle (Gemini TTS) si activée et clé Gemini présente ; sinon voix Android.
+        speaker.natural = if (settings.naturalVoice && keys.gemini.isNotBlank()) Speaker.Natural(keys.gemini, settings.geminiVoice) else null
+    }
+
+    private val persona get() = personaText(settings.personality, settings.personalityCustom)
+
+    private fun say(text: String, expression: Expression = Expression.NEUTRAL) {
+        speaker.speak(text, settings.speechLocale, settings.voiceName, voiceStyle(settings.personality, expression))
     }
 
     fun setWandering(enabled: Boolean) {
@@ -186,8 +208,47 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     // ------------------------------------------------------------ Écoute
 
+    /**
+     * Écoute de relance juste après une réponse dite à voix haute. Silence, « merci »,
+     * « c'est tout »… : retour discret au repos (pas de message d'erreur).
+     */
+    private fun listenFollowUp() {
+        stopWakeWord()
+        reload()
+        if (!settings.micEnabled) {
+            ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            scheduleWake()
+            return
+        }
+        ui.onMode(BubbleMode.LISTENING, heavy = false, error = false)
+        voice.start(settings.speechLocale, object : VoiceInput.Listener {
+            override fun onLevel(level: Double) = ui.onAudioLevel(level)
+            override fun onPartial(text: String) = ui.onTranscript(text)
+            override fun onFinal(text: String) {
+                val said = (WakeWord.after(text) ?: text).trim()
+                when {
+                    said.isBlank() -> endConversation()
+                    FollowUp.isEnding(said) -> {
+                        ui.onExpression(Expression.HAPPY)
+                        ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
+                        say("Avec plaisir !", Expression.HAPPY)
+                    }
+                    else -> submit(said, fromVoice = true)
+                }
+            }
+
+            override fun onError(message: String) = endConversation()
+        })
+    }
+
+    private fun endConversation() {
+        ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+        scheduleWake(800)
+    }
+
     /** Tap court : démarre ou arrête l'écoute (ou coupe la voix si elle parle). */
     fun toggleVoice() {
+        followUp = false
         if (speaker.isSpeaking) {
             speaker.stop()
             ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
@@ -262,7 +323,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     }
 
     private fun confirm(text: String) {
-        if (settings.ttsEnabled) speaker.speak(text, settings.speechLocale, settings.voiceName)
+        if (settings.ttsEnabled) say(text)
     }
 
     /** Analyse d'une capture d'écran ou d'une image importée (JPEG). */
@@ -295,6 +356,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
             return
         }
         val id = ++requestId
+        followUp = false
         busy = true
         lastImage = image
         lastImagePath = imagePath
@@ -306,10 +368,10 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
         val client = AiRouter.client(target, settings, keys, hasImage = image != null)
         val system = when {
-            image != null && fromScreen -> Prompts.VISION_SCREEN
-            image != null -> Prompts.VISION
-            target == AiTarget.CLAUDE -> Prompts.CLAUDE
-            else -> Prompts.MAIN
+            image != null && fromScreen -> Prompts.withPersona(Prompts.VISION_SCREEN, persona)
+            image != null -> Prompts.withPersona(Prompts.VISION, persona)
+            target == AiTarget.CLAUDE -> Prompts.withPersona(Prompts.CLAUDE, persona)
+            else -> Prompts.forMain(persona, spoken = fromVoice && settings.ttsEnabled)
         }
         val turns = history + ChatTurn(Role.USER, question, image)
         val currentSettings = settings
@@ -353,10 +415,12 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     val voiceOnly = fromVoice && currentSettings.ttsEnabled && image == null &&
                         MessageParser.parse(r.display).none { it is Segment.Code }
                     if (!voiceOnly) setReply(r)
-                    ui.onExpression(ToneDetector.detect(r.display))
+                    val tone = ToneDetector.detect(r.display)
+                    ui.onExpression(tone)
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
                     if (currentSettings.ttsEnabled) {
-                        speaker.speak(MessageParser.speakable(answer), currentSettings.speechLocale, currentSettings.voiceName)
+                        followUp = fromVoice && currentSettings.followUpListening && currentSettings.micEnabled
+                        say(MessageParser.speakable(answer), tone)
                     } else if (voiceOnly) {
                         ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                     }
@@ -378,7 +442,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     fun readAloud() {
         val r = reply ?: lastReply ?: return
-        speaker.speak(MessageParser.speakable(r.text), settings.speechLocale, settings.voiceName)
+        say(MessageParser.speakable(r.text), ToneDetector.detect(r.display))
     }
 
     /** Réaffiche la dernière réponse (même si elle a été seulement lue à voix haute). */
@@ -390,6 +454,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     fun dismiss() {
         requestId++
         busy = false
+        followUp = false
         if (voice.isListening) voice.stop()
         speaker.stop()
         ui.onScan(false)

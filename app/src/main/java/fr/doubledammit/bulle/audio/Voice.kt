@@ -2,6 +2,8 @@ package fr.doubledammit.bulle.audio
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -12,7 +14,9 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Reconnaissance vocale. Un seul SpeechRecognizer est gardé et réutilisé :
@@ -164,24 +168,39 @@ class VoiceInput(private val context: Context) {
 }
 
 /**
- * Synthèse vocale. Utilise le moteur Google (voix naturelles) quand il est
- * installé, et choisit la meilleure voix française disponible (ou celle
- * choisie dans les paramètres).
+ * Synthèse vocale.
+ *  - Voix naturelle (par défaut, avec une clé Gemini) : Gemini TTS, guidée par un style
+ *    (personnalité + émotion de la réponse). La première phrase part seule pour parler vite,
+ *    la suite est générée pendant la lecture. En cas d'échec : repli sur la voix Android.
+ *  - Voix Android : moteur Google (voix naturelles hors ligne / réseau), meilleure voix
+ *    française ou celle choisie, courtes pauses entre les phrases.
  */
 class Speaker(context: Context) {
+    private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var ready = false
-    private var pending: Triple<String, String, String>? = null
+    private var pending: (() -> Unit)? = null
     private var lastUtterance = ""
+
+    /** Voix naturelle : clé Gemini + nom de voix (null = voix Android). */
+    data class Natural(val apiKey: String, val voice: String)
+
+    var natural: Natural? = null
+
+    /** Dernière erreur de la voix naturelle (affichée dans les paramètres), null si tout va bien. */
+    var lastNaturalError: String? = null
+        private set
 
     /** Appelé quand la lecture complète est terminée (thread principal). */
     var onDone: (() -> Unit)? = null
 
-    private val tts: TextToSpeech
-
-    init {
-        tts = TextToSpeech(context.applicationContext, { status -> onInit(status) }, GOOGLE_TTS)
-    }
+    private val tts: TextToSpeech = TextToSpeech(app, { status -> onInit(status) }, GOOGLE_TTS)
+    private val worker = Executors.newSingleThreadExecutor()
+    private var generation = 0
+    private var player: MediaPlayer? = null
+    private val queue = ArrayDeque<File>()
+    private var producing = false
+    private var naturalActive = false
 
     private fun onInit(status: Int) {
         ready = status == TextToSpeech.SUCCESS
@@ -198,13 +217,13 @@ class Speaker(context: Context) {
                 }
             })
         }
-        pending?.let { (text, locale, voice) -> speak(text, locale, voice) }
+        pending?.invoke()
         pending = null
     }
 
-    val isSpeaking get() = ready && tts.isSpeaking
+    val isSpeaking get() = naturalActive || (ready && tts.isSpeaking)
 
-    /** Voix disponibles pour une langue, la meilleure en premier. */
+    /** Voix Android disponibles pour une langue, la meilleure en premier. */
     fun voices(locale: String): List<Voice> {
         if (!ready) return emptyList()
         val lang = Locale.forLanguageTag(locale).language
@@ -217,33 +236,160 @@ class Speaker(context: Context) {
             )
     }
 
-    fun speak(text: String, locale: String, voiceName: String = "") {
+    /** `style` : consigne d'intonation pour la voix naturelle (ignorée par la voix Android). */
+    fun speak(text: String, locale: String, voiceName: String = "", style: String = "") {
         if (text.isBlank()) return
+        stop()
+        val n = natural
+        if (n != null) speakNatural(text, locale, voiceName, style, n) else speakAndroid(text, locale, voiceName)
+    }
+
+    // ------------------------------------------------------------ Voix naturelle
+
+    private fun speakNatural(text: String, locale: String, voiceName: String, style: String, n: Natural) {
+        val gen = ++generation
+        val chunks = naturalChunks(text)
+        naturalActive = true
+        producing = true
+        worker.execute {
+            val client = GeminiTts(n.apiKey)
+            for ((i, chunk) in chunks.withIndex()) {
+                if (gen != generation) return@execute
+                val result = runCatching {
+                    val wav = client.synthesize(chunk, n.voice, style)
+                    File(app.cacheDir, "voix_${gen}_$i.wav").also { it.writeBytes(wav) }
+                }
+                main.post {
+                    if (gen != generation) return@post
+                    result.onSuccess { file ->
+                        lastNaturalError = null
+                        queue.addLast(file)
+                        if (player == null) playNext(gen)
+                    }.onFailure { e ->
+                        // Échec : la suite (non encore dite) est lue par la voix Android.
+                        lastNaturalError = e.message ?: e.javaClass.simpleName
+                        producing = false
+                        val rest = chunks.drop(i).joinToString(" ")
+                        if (player == null && queue.isEmpty()) {
+                            naturalActive = false
+                            speakAndroid(rest, locale, voiceName)
+                        } else {
+                            fallbackRest = rest to (locale to voiceName)
+                        }
+                    }
+                }
+                if (result.isFailure) return@execute
+            }
+            main.post { if (gen == generation) { producing = false; if (player == null) playNext(gen) } }
+        }
+    }
+
+    /** Texte restant à dire par la voix Android après un échec en cours de lecture. */
+    private var fallbackRest: Pair<String, Pair<String, String>>? = null
+
+    private fun playNext(gen: Int) {
+        if (gen != generation) return
+        val file = queue.removeFirstOrNull()
+        if (file == null) {
+            if (producing) return
+            naturalActive = false
+            val rest = fallbackRest
+            fallbackRest = null
+            if (rest != null) speakAndroid(rest.first, rest.second.first, rest.second.second) else onDone?.invoke()
+            return
+        }
+        val mp = MediaPlayer()
+        player = mp
+        try {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener {
+                it.release()
+                file.delete()
+                if (player === it) player = null
+                playNext(gen)
+            }
+            mp.prepare()
+            mp.start()
+        } catch (e: Exception) {
+            mp.release()
+            file.delete()
+            player = null
+            lastNaturalError = "Lecture audio impossible (${e.javaClass.simpleName})."
+            playNext(gen)
+        }
+    }
+
+    // ------------------------------------------------------------ Voix Android
+
+    private fun speakAndroid(text: String, locale: String, voiceName: String) {
         if (!ready) {
-            pending = Triple(text, locale, voiceName)
+            pending = { speakAndroid(text, locale, voiceName) }
             return
         }
         val voice = voices(locale).let { list -> list.firstOrNull { it.name == voiceName } ?: list.firstOrNull() }
         if (voice != null) tts.voice = voice else tts.language = Locale.forLanguageTag(locale)
-        tts.setSpeechRate(1.05f)
-        tts.setPitch(1.0f)
-        // Découpage par phrases : la limite de longueur du moteur est respectée.
-        val chunks = text.split(Regex("(?<=[.!?…])\\s+")).flatMap { it.chunked(MAX_CHUNK) }.filter { it.isNotBlank() }
+        tts.setSpeechRate(1.0f)
+        tts.setPitch(1.03f)
+        // Découpage par phrases avec une courte respiration entre elles : diction moins mécanique.
+        val chunks = sentences(text).flatMap { it.chunked(MAX_CHUNK) }
         chunks.forEachIndexed { i, chunk ->
             val id = "bulle-${System.nanoTime()}-$i"
+            if (i > 0) tts.playSilentUtterance(140, TextToSpeech.QUEUE_ADD, "pause-$id")
             if (i == chunks.lastIndex) lastUtterance = id
             tts.speak(chunk, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
         }
     }
 
     fun stop() {
+        generation++
+        player?.let { runCatching { it.stop() }; it.release() }
+        player = null
+        queue.forEach { it.delete() }
+        queue.clear()
+        producing = false
+        naturalActive = false
+        fallbackRest = null
+        pending = null
         if (ready) tts.stop()
     }
 
-    fun shutdown() = tts.shutdown()
+    fun shutdown() {
+        stop()
+        worker.shutdownNow()
+        tts.shutdown()
+    }
 
-    private companion object {
-        const val GOOGLE_TTS = "com.google.android.tts"
-        const val MAX_CHUNK = 3500
+    companion object {
+        private const val GOOGLE_TTS = "com.google.android.tts"
+        private const val MAX_CHUNK = 3500
+
+        fun sentences(text: String) = text.split(Regex("(?<=[.!?…])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+
+        /**
+         * Morceaux pour la voix naturelle : la première phrase seule (la voix démarre vite),
+         * puis des groupes de phrases d'environ 400 caractères.
+         */
+        fun naturalChunks(text: String, max: Int = 400): List<String> {
+            val s = sentences(text)
+            if (s.isEmpty()) return emptyList()
+            val out = mutableListOf(s.first())
+            val cur = StringBuilder()
+            for (sentence in s.drop(1)) {
+                if (cur.isNotEmpty() && cur.length + sentence.length + 1 > max) {
+                    out += cur.toString()
+                    cur.clear()
+                }
+                if (cur.isNotEmpty()) cur.append(' ')
+                cur.append(sentence)
+            }
+            if (cur.isNotEmpty()) out += cur.toString()
+            return out.flatMap { it.chunked(MAX_CHUNK) }
+        }
     }
 }
