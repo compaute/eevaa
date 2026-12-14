@@ -1,0 +1,173 @@
+package fr.doubledammit.bulle.ui
+
+import android.app.Activity
+import android.os.Bundle
+import android.text.InputType
+import android.view.ViewGroup
+import android.widget.CompoundButton
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import fr.doubledammit.bulle.BuildConfig
+import fr.doubledammit.bulle.core.ApiKeys
+import fr.doubledammit.bulle.core.AppSettings
+import fr.doubledammit.bulle.core.MainProvider
+import fr.doubledammit.bulle.core.Palette
+import fr.doubledammit.bulle.core.SettingsStore
+import fr.doubledammit.bulle.system.OverlayService
+
+/** Paramètres : clés API (chiffrées), modèles, routage, promenade, voix. */
+class SettingsActivity : Activity() {
+    private lateinit var store: SettingsStore
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Palette.VIOLET_DARK
+        store = SettingsStore(this)
+        val s = store.load()
+        val k = store.loadKeys()
+
+        val col = Ui.column(this, 10).apply { setPadding(dp(16), dp(20), dp(16), dp(40)) }
+        col.addView(Ui.text(this, "Paramètres", 22f, Palette.NEON_GREEN, bold = true))
+        col.addView(Ui.text(this, "Version ${BuildConfig.VERSION_NAME}", 12f, Palette.TEXT_DIM))
+
+        col.addView(Ui.title(this, "Assistant principal (voix, questions, vision)"))
+        val providers = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val buttons = MainProvider.entries.associateWith { p ->
+            RadioButton(this).apply {
+                text = p.label
+                setTextColor(Palette.TEXT)
+                id = p.ordinal + 1
+                providers.addView(this)
+            }
+        }
+        providers.check(buttons.getValue(s.mainProvider).id)
+        col.addView(providers)
+        val openAiKey = secretField("Clé API OpenAI", k.openAi)
+        val openAiModel = field("Modèle OpenAI", s.openAiModel)
+        val geminiKey = secretField("Clé API Gemini", k.gemini)
+        val geminiModel = field("Modèle Gemini", s.geminiModel)
+        listOf(openAiKey, openAiModel, geminiKey, geminiModel).forEach { col.addView(it) }
+
+        col.addView(Ui.title(this, "Délégation à Claude (code, analyses complexes)"))
+        val anthropicKey = secretField("Clé API Anthropic", k.anthropic)
+        val claudeModel = field("Modèle Claude", s.claudeModel)
+        col.addView(anthropicKey)
+        col.addView(claudeModel)
+        val autoRoute = switch("Routage automatique vers Claude (code, débogage, analyses longues)", s.autoRouteToClaude)
+        col.addView(autoRoute)
+
+        col.addView(Ui.title(this, "Compagnon"))
+        val wander = switch("Mode Promenade", s.wanderingEnabled)
+        col.addView(wander)
+        var delay = s.wanderDelayMinutes
+        val delayLabel = Ui.text(this, "", 14f)
+        fun showDelay() {
+            delayLabel.text = "Part se promener après $delay min sans interaction"
+        }
+        showDelay()
+        col.addView(delayLabel)
+        col.addView(SeekBar(this).apply {
+            max = 14
+            progress = delay - 1
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    delay = value + 1
+                    showDelay()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        })
+
+        col.addView(Ui.title(this, "Voix"))
+        val mic = switch("Micro (tap court sur la bulle)", s.micEnabled)
+        val tts = switch("Lecture vocale des réponses", s.ttsEnabled)
+        val locale = field("Langue (ex. fr-FR)", s.speechLocale)
+        listOf(mic, tts, locale).forEach { col.addView(it) }
+
+        col.addView(
+            Ui.text(
+                this,
+                "Les clés sont chiffrées sur ce téléphone (Android Keystore) et ne sont envoyées qu'au fournisseur concerné.",
+                12f, Palette.TEXT_DIM,
+            ),
+        )
+
+        col.addView(Ui.filledButton(this, "Enregistrer") {
+            fun EditText.value(def: String) = text.toString().trim().ifEmpty { def }
+            val provider = MainProvider.entries.first { buttons.getValue(it).id == providers.checkedRadioButtonId }
+            store.save(
+                AppSettings(
+                    mainProvider = provider,
+                    openAiModel = openAiModel.input.value(AppSettings.DEFAULT_OPENAI_MODEL),
+                    geminiModel = geminiModel.input.value(AppSettings.DEFAULT_GEMINI_MODEL),
+                    claudeModel = claudeModel.input.value(AppSettings.DEFAULT_CLAUDE_MODEL),
+                    autoRouteToClaude = autoRoute.isChecked,
+                    wanderingEnabled = wander.isChecked,
+                    wanderDelayMinutes = delay,
+                    micEnabled = mic.isChecked,
+                    ttsEnabled = tts.isChecked,
+                    speechLocale = locale.input.value("fr-FR"),
+                ),
+            )
+            store.saveKeys(ApiKeys(openAiKey.input.value(""), geminiKey.input.value(""), anthropicKey.input.value("")))
+            OverlayService.reload(this)
+            Toast.makeText(this, "Paramètres enregistrés.", Toast.LENGTH_SHORT).show()
+            finish()
+        })
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Palette.BACKGROUND)
+            addView(col)
+        })
+    }
+
+    /** Champ libellé + saisie. */
+    private inner class Field(label: String, value: String, secret: Boolean) : LinearLayout(this@SettingsActivity) {
+        val input = EditText(this@SettingsActivity).apply {
+            setText(value)
+            setTextColor(Palette.TEXT)
+            setSingleLine(true)
+            inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
+        }
+
+        init {
+            orientation = VERTICAL
+            addView(Ui.text(this@SettingsActivity, label, 13f, Palette.TEXT_DIM))
+            if (secret) {
+                val row = Ui.row(this@SettingsActivity)
+                row.addView(input, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                var shown = false
+                lateinit var toggle: TextView
+                toggle = Ui.button(this@SettingsActivity, "Afficher", Palette.TEXT) {
+                    shown = !shown
+                    input.inputType = InputType.TYPE_CLASS_TEXT or
+                        if (shown) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    input.setSelection(input.text.length)
+                    toggle.text = if (shown) "Masquer" else "Afficher"
+                }
+                row.addView(toggle)
+                addView(row)
+            } else {
+                addView(input)
+            }
+        }
+    }
+
+    private fun field(label: String, value: String) = Field(label, value, secret = false)
+    private fun secretField(label: String, value: String) = Field(label, value, secret = true)
+
+    @Suppress("DEPRECATION")
+    private fun switch(label: String, checked: Boolean): CompoundButton = Switch(this).apply {
+        text = label
+        setTextColor(Palette.TEXT)
+        isChecked = checked
+    }
+}

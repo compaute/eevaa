@@ -1,0 +1,334 @@
+package fr.doubledammit.bulle.system
+
+import android.annotation.SuppressLint
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import fr.doubledammit.bulle.core.BubbleMode
+import fr.doubledammit.bulle.core.Posture
+import fr.doubledammit.bulle.core.Visuals
+import fr.doubledammit.bulle.fluid.BubbleView
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.random.Random
+
+/** Ce qui porte le compagnon : fenêtre flottante ou calque dans l'appli. */
+interface BubbleHost {
+    val screenWidth: Int
+    val screenHeight: Int
+    val topInset: Int
+    val bottomInset: Int
+    fun moveBubble(box: Box)
+    fun showCloseTarget(show: Boolean, active: Boolean)
+    fun onTap()
+    fun onLongPress()
+    fun onCloseRequested()
+}
+
+/**
+ * Cerveau du placement : postures, glisser-déposer, aimantation, repli,
+ * promenade, nappe écrasée, chauffe pendant la réflexion. Commun à la
+ * fenêtre flottante et au mode intégré.
+ */
+class CompanionController(private val host: BubbleHost, val view: BubbleView) : Choreographer.FrameCallback {
+    private val density = view.resources.displayMetrics.density
+    private fun dp(v: Float) = (v * density).toInt()
+
+    val size = dp(132f)
+    private val layout
+        get() = PostureLayout(
+            host.screenWidth, host.screenHeight, size, dp(6f), host.topInset, host.bottomInset,
+            dockW = dp(24f), dockH = dp(96f), bandH = dp(76f),
+        )
+
+    var posture: Posture = Posture.Free
+        private set
+    var box: Box = layout.start()
+        private set
+
+    private var sessionMode = BubbleMode.IDLE
+    private var heavy = false
+    private var error = false
+    private var heat = 0.0
+    private var audioLevel = 0.0
+    private var wandering = false
+    private var dragging = false
+    private var wanderTarget: Box? = null
+    var wanderingEnabled = true
+    var wanderDelayMs = 120_000L
+    private var lastInteraction = SystemClock.uptimeMillis()
+
+    // Animation de position (aimantation, changements de posture).
+    private var animFrom: Box? = null
+    private var animTo: Box? = null
+    private var animStart = 0L
+    private var animDuration = 1L
+
+    private var fx = box.x.toDouble()
+    private var fy = box.y.toDouble()
+    private var motionX = 0.0
+    private var motionY = 0.0
+    private var lastFrame = 0L
+    private var running = false
+    private val rng = Random.Default
+
+    /** À appeler une fois l'hôte mesuré : place le compagnon au bord droit. */
+    fun start() {
+        box = layout.start()
+        fx = box.x.toDouble()
+        fy = box.y.toDouble()
+        host.moveBubble(box)
+        if (!running) {
+            running = true
+            lastFrame = 0L
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+        attachTouch()
+    }
+
+    fun stop() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    // ----------------------------------------------------------- Session
+
+    fun setSessionMode(mode: BubbleMode, heavy: Boolean, error: Boolean) {
+        if (mode != BubbleMode.IDLE) {
+            touch()
+            // Une activité fait ressortir le compagnon replié ou écrasé.
+            if (posture is Posture.Docked || posture == Posture.SquashedTop) applyPosture(Posture.Free)
+        }
+        if (mode == BubbleMode.THINKING && sessionMode != BubbleMode.THINKING) heat = 0.0
+        sessionMode = mode
+        this.heavy = heavy
+        this.error = error
+        if (mode != BubbleMode.LISTENING) audioLevel = 0.0
+    }
+
+    fun setAudioLevel(level: Double) {
+        audioLevel += (level.coerceIn(0.0, 1.0) - audioLevel) * 0.5
+    }
+
+    // ----------------------------------------------------------- Postures
+
+    fun applyPosture(p: Posture) {
+        posture = p
+        wandering = p == Posture.Wander
+        wanderTarget = null
+        touch()
+        val l = layout
+        val target = when (p) {
+            is Posture.Pinned -> l.pinned(p.corner)
+            Posture.Center -> l.center()
+            Posture.SquashedTop -> l.squashedTop()
+            is Posture.Docked -> l.docked(p.left, box.centerY)
+            Posture.Wander -> l.free(box.x, box.y)
+            Posture.Free -> if (box.w != size) l.snap(box.centerX - size / 2, box.centerY - size / 2) else l.snap(box.x, box.y)
+        }
+        view.dockLeft = (p as? Posture.Docked)?.left
+        // Changement de forme (nappe, bande) : saut direct ; sinon glissement animé.
+        if (target.w != box.w || target.h != box.h) jumpTo(target) else animateTo(target, 380)
+    }
+
+    private fun jumpTo(b: Box) {
+        animFrom = null
+        animTo = null
+        box = b
+        fx = b.x.toDouble()
+        fy = b.y.toDouble()
+        host.moveBubble(b)
+    }
+
+    private fun animateTo(target: Box, durationMs: Long) {
+        animFrom = box
+        animTo = target
+        animStart = SystemClock.uptimeMillis()
+        animDuration = durationMs
+    }
+
+    private fun touch() {
+        lastInteraction = SystemClock.uptimeMillis()
+        if (posture != Posture.Wander) wandering = false
+    }
+
+    // ------------------------------------------------------------ Tactile
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachTouch() {
+        val slop = ViewConfiguration.get(view.context).scaledTouchSlop
+        val handler = Handler(Looper.getMainLooper())
+        var downRawX = 0f
+        var downRawY = 0f
+        var startBox = box
+        var longPressed = false
+        val longPress = Runnable {
+            longPressed = true
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            host.onLongPress()
+        }
+        view.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = e.rawX
+                    downRawY = e.rawY
+                    startBox = box
+                    dragging = false
+                    longPressed = false
+                    touch()
+                    animTo = null
+                    handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downRawX
+                    val dy = e.rawY - downRawY
+                    if (!dragging && !longPressed && hypot(dx, dy) > slop) {
+                        dragging = true
+                        handler.removeCallbacks(longPress)
+                        // Sortir d'une posture fixe : le compagnon redevient un tas libre sous le doigt.
+                        if (box.w != size || box.h != size) {
+                            posture = Posture.Free
+                            view.dockLeft = null
+                            startBox = Box(
+                                (e.rawX - size / 2).toInt(), (e.rawY - size / 2).toInt(), size, size,
+                            )
+                            downRawX = e.rawX
+                            downRawY = e.rawY
+                        }
+                        host.showCloseTarget(true, false)
+                    }
+                    if (dragging) {
+                        val nb = Box(
+                            startBox.x + (e.rawX - downRawX).toInt(),
+                            startBox.y + (e.rawY - downRawY).toInt(),
+                            size, size,
+                        )
+                        box = nb
+                        fx = nb.x.toDouble()
+                        fy = nb.y.toDouble()
+                        host.moveBubble(nb)
+                        host.showCloseTarget(true, layout.inCloseZone(nb))
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPress)
+                    if (dragging) {
+                        host.showCloseTarget(false, false)
+                        onDragEnd()
+                    } else if (!longPressed && e.actionMasked == MotionEvent.ACTION_UP) {
+                        if (posture is Posture.Docked) applyPosture(Posture.Free) else host.onTap()
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun onDragEnd() {
+        dragging = false
+        touch()
+        val l = layout
+        when {
+            l.inCloseZone(box) -> {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                host.onCloseRequested()
+            }
+            l.pushedSide(box.x) != null -> applyPosture(Posture.Docked(l.pushedSide(box.x)!!))
+            else -> {
+                posture = if (posture == Posture.Wander) Posture.Wander else Posture.Free
+                animateTo(l.snap(box.x, box.y), 260)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- Animation
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!running) return
+        val dt = if (lastFrame == 0L) 0.0 else ((frameTimeNanos - lastFrame) / 1e9).coerceIn(0.0, 0.05)
+        lastFrame = frameTimeNanos
+        if (dt > 0) step(dt)
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun step(dt: Double) {
+        val prevX = fx
+        val prevY = fy
+
+        // Chauffe : vert → orange (réflexion) → rouge (tâche lourde / erreur).
+        val heatTarget = when {
+            error -> 1.0
+            sessionMode == BubbleMode.THINKING -> if (heavy) 1.0 else 0.45
+            else -> 0.0
+        }
+        heat += (heatTarget - heat) * min(1.0, dt * 0.8)
+
+        val now = SystemClock.uptimeMillis()
+        val canWander = sessionMode == BubbleMode.IDLE && animTo == null && !dragging &&
+            (posture == Posture.Wander || (posture == Posture.Free && wanderingEnabled && now - lastInteraction >= wanderDelayMs))
+        if (canWander && !wandering) wandering = true
+        if (!canWander && posture != Posture.Wander) wandering = false
+
+        val anim = animTo
+        val from = animFrom
+        if (anim != null && from != null) {
+            val t = ((now - animStart).toDouble() / animDuration).coerceIn(0.0, 1.0)
+            val e = 1 - (1 - t) * (1 - t) * (1 - t)
+            fx = from.x + (anim.x - from.x) * e
+            fy = from.y + (anim.y - from.y) * e
+            if (t >= 1) {
+                animTo = null
+                animFrom = null
+            }
+            moveTo(fx, fy, anim.w, anim.h)
+        } else if (wandering && !dragging && sessionMode == BubbleMode.IDLE && box.w == size) {
+            val l = layout
+            val target = wanderTarget ?: l.wanderTarget(rng.nextDouble(), rng.nextDouble()).also { wanderTarget = it }
+            val dx = target.x - fx
+            val dy = target.y - fy
+            val dist = hypot(dx, dy)
+            val stepPx = WANDER_SPEED_DP * density * dt
+            if (dist <= stepPx) {
+                fx = target.x.toDouble()
+                fy = target.y.toDouble()
+                wanderTarget = null
+            } else {
+                fx += dx / dist * stepPx
+                fy += dy / dist * stepPx
+            }
+            moveTo(fx, fy, size, size)
+        }
+
+        // Vitesse lissée (en dp/s) pour étirer le tas dans le sens du mouvement.
+        val k = 1 - exp(-dt * 10)
+        motionX += ((fx - prevX) / dt / density - motionX) * k
+        motionY += ((fy - prevY) / dt / density - motionY) * k
+
+        val mode = when {
+            sessionMode != BubbleMode.IDLE -> sessionMode
+            posture is Posture.Docked -> BubbleMode.DOCKED
+            posture == Posture.SquashedTop -> BubbleMode.SQUASHED
+            wandering -> BubbleMode.WANDERING
+            else -> BubbleMode.IDLE
+        }
+        // Les déplacements sont en px écran ; le tas raisonne en px de la vue (même échelle).
+        view.visuals = Visuals(mode, audioLevel, heat, motionX * density, motionY * density)
+    }
+
+    private fun moveTo(x: Double, y: Double, w: Int, h: Int) {
+        val b = Box(x.toInt(), y.toInt(), w, h)
+        if (b != box) {
+            box = b
+            host.moveBubble(b)
+        }
+    }
+
+    private companion object {
+        const val WANDER_SPEED_DP = 42.0
+    }
+}

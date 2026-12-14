@@ -1,0 +1,462 @@
+package fr.doubledammit.bulle.system
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.app.ServiceCompat
+import androidx.core.content.FileProvider
+import fr.doubledammit.bulle.BuildConfig
+import fr.doubledammit.bulle.R
+import fr.doubledammit.bulle.assistant.AssistantSession
+import fr.doubledammit.bulle.assistant.Reply
+import fr.doubledammit.bulle.core.BubbleMode
+import fr.doubledammit.bulle.core.Palette
+import fr.doubledammit.bulle.core.Posture
+import fr.doubledammit.bulle.fluid.BubbleView
+import fr.doubledammit.bulle.fluid.ScanCornersView
+import fr.doubledammit.bulle.ui.MainActivity
+import fr.doubledammit.bulle.ui.MenuActions
+import fr.doubledammit.bulle.ui.Panels
+import fr.doubledammit.bulle.ui.ReplyActions
+import fr.doubledammit.bulle.ui.SettingsActivity
+import fr.doubledammit.bulle.ui.Ui
+import fr.doubledammit.bulle.ui.dp
+import java.io.File
+
+/**
+ * Service au premier plan qui affiche le compagnon par-dessus les autres
+ * applis (SYSTEM_ALERT_WINDOW) : fenêtre du tas de pixels, fenêtre de
+ * panneau (réponse, menu, saisie), effet de scan et cible de fermeture.
+ */
+class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
+    private lateinit var wm: WindowManager
+    private lateinit var bubble: BubbleView
+    private lateinit var bubbleParams: WindowManager.LayoutParams
+    private lateinit var controller: CompanionController
+    private lateinit var session: AssistantSession
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var panel: View? = null
+    private var panelIsReply = false
+    private var scanView: ScanCornersView? = null
+    private var closeView: TextView? = null
+    private var pendingQuestion = ""
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        running = true
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        goForeground(withProjection = false)
+
+        bubble = BubbleView(this, dp(60).toFloat())
+        bubbleParams = WindowManager.LayoutParams(
+            dp(132), dp(132), OVERLAY_TYPE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        wm.addView(bubble, bubbleParams)
+
+        session = AssistantSession(this, this)
+        session.reload()
+        controller = CompanionController(this, bubble)
+        applySettings()
+        controller.start()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> stopSelf()
+            ACTION_RELOAD -> {
+                session.reload()
+                applySettings()
+            }
+            ACTION_CAPTURE_GRANTED -> onCaptureGranted(intent)
+            ACTION_IMAGE_READY -> {
+                bubble.visibility = View.VISIBLE
+                val path = intent.getStringExtra(EXTRA_IMAGE_PATH)
+                if (path != null) session.analyzeImage(File(path), intent.getStringExtra(CaptureActivity.EXTRA_QUESTION).orEmpty())
+            }
+            ACTION_CAPTURE_CANCELLED -> {
+                bubble.visibility = View.VISIBLE
+                onMode(BubbleMode.IDLE, heavy = false, error = false)
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        controller.stop()
+        session.destroy()
+        handler.removeCallbacksAndMessages(null)
+        hidePanel()
+        showScanWindow(false)
+        showCloseTarget(false, false)
+        runCatching { wm.removeView(bubble) }
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        handler.postDelayed({ controller.applyPosture(controller.posture) }, 300)
+    }
+
+    private fun applySettings() {
+        controller.wanderingEnabled = session.settings.wanderingEnabled
+        controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
+    }
+
+    // --------------------------------------------------------- Premier plan
+
+    private fun goForeground(withProjection: Boolean) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Bulle flottante", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Bulle de Pixel active")
+            .setContentText("Touchez la bulle pour parler. Version ${BuildConfig.VERSION_NAME}")
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Arrêter", stop).build())
+            .setOngoing(true)
+            .build()
+        var types = 0
+        if (Build.VERSION.SDK_INT >= 34) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (Build.VERSION.SDK_INT >= 30 &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        if (withProjection && Build.VERSION.SDK_INT >= 29) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, types)
+    }
+
+    // ------------------------------------------------------- BubbleHost
+
+    override val screenWidth: Int
+        get() = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width() else resources.displayMetrics.widthPixels
+    override val screenHeight: Int
+        get() = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.height() else resources.displayMetrics.heightPixels
+    override val topInset: Int get() = systemDimen("status_bar_height")
+    override val bottomInset: Int get() = systemDimen("navigation_bar_height")
+
+    @SuppressLint("DiscouragedApi", "InternalInsetResource")
+    private fun systemDimen(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    override fun moveBubble(box: Box) {
+        bubbleParams.x = box.x
+        bubbleParams.y = box.y
+        bubbleParams.width = box.w
+        bubbleParams.height = box.h
+        if (bubble.isAttachedToWindow) wm.updateViewLayout(bubble, bubbleParams)
+    }
+
+    override fun showCloseTarget(show: Boolean, active: Boolean) {
+        val existing = closeView
+        if (!show) {
+            existing?.let { runCatching { wm.removeView(it) } }
+            closeView = null
+            return
+        }
+        val v = existing ?: TextView(this).apply {
+            text = "✕"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            val size = dp(64)
+            val p = WindowManager.LayoutParams(
+                size, size, OVERLAY_TYPE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = bottomInset + dp(56)
+            }
+            wm.addView(this, p)
+            closeView = this
+        }
+        val color = if (active) Palette.ALERT else Palette.TEXT
+        v.setTextColor(color)
+        v.background = Ui.panelBackground(this, color, Palette.withAlpha(Palette.METAL_DARK, 0.85)).apply { cornerRadius = dp(32).toFloat() }
+        v.scaleX = if (active) 1.2f else 1f
+        v.scaleY = v.scaleX
+    }
+
+    override fun onTap() {
+        if (session.reply != null || panel != null) {
+            hidePanel()
+            session.dismiss()
+        } else {
+            session.toggleVoice()
+        }
+    }
+
+    override fun onLongPress() = showMenu()
+
+    override fun onCloseRequested() = stopSelf()
+
+    // --------------------------------------------------------- Panneaux
+
+    private fun showPanel(view: View, focusable: Boolean, isReply: Boolean) {
+        hidePanel()
+        val container = FrameLayout(this).apply {
+            setPadding(dp(10), 0, dp(10), 0)
+            addView(view)
+            // Toucher en dehors d'un menu le ferme.
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE && !isReply) hidePanel()
+                false
+            }
+        }
+        var flags = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, OVERLAY_TYPE, flags, PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM
+            y = bottomInset + dp(16)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+        wm.addView(container, p)
+        panel = container
+        panelIsReply = isReply
+    }
+
+    private fun hidePanel() {
+        panel?.let { runCatching { wm.removeView(it) } }
+        panel = null
+        panelIsReply = false
+    }
+
+    private val panelMaxHeight get() = (screenHeight * 0.55).toInt()
+
+    private fun showMenu() {
+        showPanel(
+            Panels.menu(
+                this, BuildConfig.VERSION_NAME, session.settings.wanderingEnabled, panelMaxHeight,
+                MenuActions(
+                    onSettings = {
+                        hidePanel()
+                        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
+                    onToggleWandering = { enabled ->
+                        session.setWandering(enabled)
+                        applySettings()
+                        if (enabled) controller.applyPosture(Posture.Free)
+                        hidePanel()
+                    },
+                    onTextInput = { showInput() },
+                    onCaptureScreen = {
+                        hidePanel()
+                        onCaptureRequested("")
+                    },
+                    onPickImage = {
+                        hidePanel()
+                        onPickRequested("")
+                    },
+                    onDock = {
+                        hidePanel()
+                        controller.applyPosture(Posture.Docked(controller.box.centerX < screenWidth / 2))
+                    },
+                    onSquash = {
+                        hidePanel()
+                        controller.applyPosture(Posture.SquashedTop)
+                    },
+                    onHide = {
+                        hidePanel()
+                        session.dismiss()
+                        bubble.visibility = View.GONE
+                        handler.postDelayed({ bubble.visibility = View.VISIBLE }, 5 * 60_000L)
+                    },
+                    onQuit = { stopSelf() },
+                ),
+            ),
+            focusable = false, isReply = false,
+        )
+    }
+
+    private fun showInput() {
+        showPanel(
+            Panels.input(
+                this, session.keys.hasClaude,
+                onSend = { text, toClaude ->
+                    hidePanel()
+                    session.submit(text, toClaude)
+                },
+                onCancel = { hidePanel() },
+            ),
+            focusable = true, isReply = false,
+        )
+    }
+
+    private fun showReply(r: Reply) {
+        showPanel(
+            Panels.reply(
+                this, r, session.keys.hasClaude, panelMaxHeight,
+                ReplyActions(
+                    onClose = { session.dismiss() },
+                    onReadAloud = { session.readAloud() },
+                    onSendToClaude = { session.sendLastToClaude() },
+                    onWebSearch = { q -> openWebSearch(q) },
+                    onShareImage = { path -> shareImage(path) },
+                ),
+            ),
+            focusable = false, isReply = true,
+        )
+    }
+
+    private fun openWebSearch(q: String) {
+        startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    /** Recherche par image : partage vers Google Lens / l'appli Google (ou une autre au choix). */
+    private fun shareImage(path: String) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", File(path))
+        val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, "Rechercher avec…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // ---------------------------------------------------- Capture d'écran
+
+    private fun showScanWindow(show: Boolean) {
+        val existing = scanView
+        if (!show) {
+            existing?.let { runCatching { wm.removeView(it) } }
+            scanView = null
+            return
+        }
+        if (existing != null) return
+        val v = ScanCornersView(this)
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, OVERLAY_TYPE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        )
+        wm.addView(v, p)
+        scanView = v
+    }
+
+    private fun onCaptureGranted(intent: Intent) {
+        val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+        @Suppress("DEPRECATION")
+        val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+        val question = intent.getStringExtra(CaptureActivity.EXTRA_QUESTION).orEmpty()
+        if (data == null) {
+            bubble.visibility = View.VISIBLE
+            return
+        }
+        // Android 14+ : le service doit être de type « mediaProjection » avant d'ouvrir la projection.
+        goForeground(withProjection = true)
+        val projection = (getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(code, data)
+        if (projection == null) {
+            bubble.visibility = View.VISIBLE
+            return
+        }
+        // Laisse disparaître la boîte de dialogue d'accord avant de capturer.
+        handler.postDelayed({
+            ScreenCapturer(this).captureOnce(projection) { bitmap ->
+                bubble.visibility = View.VISIBLE
+                goForeground(withProjection = false)
+                if (bitmap == null) {
+                    onReply(Reply("La capture d'écran a échoué.", question, "Bulle", isError = true))
+                    onMode(BubbleMode.SPEAKING, heavy = false, error = true)
+                } else {
+                    val file = ImageTools.saveJpeg(this, bitmap, "capture_${System.currentTimeMillis()}.jpg")
+                    session.analyzeImage(file, question.ifBlank { "Analyse cette capture d'écran." })
+                }
+            }
+        }, 450)
+    }
+
+    // ---------------------------------------------------- Session.Ui
+
+    override fun onMode(mode: BubbleMode, heavy: Boolean, error: Boolean) = controller.setSessionMode(mode, heavy, error)
+
+    override fun onAudioLevel(level: Double) = controller.setAudioLevel(level)
+
+    override fun onTranscript(text: String) = Unit
+
+    override fun onReply(reply: Reply?) {
+        if (reply != null) showReply(reply) else if (panelIsReply) hidePanel()
+    }
+
+    override fun onPosture(posture: Posture) = controller.applyPosture(posture)
+
+    override fun onCaptureRequested(question: String) {
+        pendingQuestion = question
+        hidePanel()
+        // La bulle se cache pour ne pas apparaître sur la capture.
+        bubble.visibility = View.INVISIBLE
+        CaptureActivity.start(this, CaptureActivity.MODE_SCREEN, question)
+    }
+
+    override fun onPickRequested(question: String) {
+        pendingQuestion = question
+        hidePanel()
+        CaptureActivity.start(this, CaptureActivity.MODE_PICK, question)
+    }
+
+    override fun onScan(active: Boolean) = showScanWindow(active)
+
+    companion object {
+        const val ACTION_STOP = "fr.doubledammit.bulle.STOP"
+        const val ACTION_RELOAD = "fr.doubledammit.bulle.RELOAD"
+        const val ACTION_CAPTURE_GRANTED = "fr.doubledammit.bulle.CAPTURE_GRANTED"
+        const val ACTION_CAPTURE_CANCELLED = "fr.doubledammit.bulle.CAPTURE_CANCELLED"
+        const val ACTION_IMAGE_READY = "fr.doubledammit.bulle.IMAGE_READY"
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_RESULT_DATA = "resultData"
+        const val EXTRA_IMAGE_PATH = "imagePath"
+        private const val CHANNEL = "bulle"
+        private const val NOTIFICATION_ID = 42
+        private const val OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
+        /** Vrai tant que la bulle flottante tourne. */
+        @Volatile
+        var running = false
+            private set
+
+        fun start(context: Context) = context.startForegroundService(Intent(context, OverlayService::class.java))
+
+        fun stop(context: Context) = context.stopService(Intent(context, OverlayService::class.java))
+
+        fun reload(context: Context) {
+            if (running) context.startService(Intent(context, OverlayService::class.java).setAction(ACTION_RELOAD))
+        }
+    }
+}

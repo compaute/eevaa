@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Bulle" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#2A154B</item>
+        <item name="android:colorPrimaryDark">#2A154B</item>
+        <item name="android:colorAccent">#39FF14</item>
+        <item name="android:windowBackground">#0E0B16</item>
+        <item name="android:textColorPrimary">#E8E6F0</item>
+    </style>
+
+    <style name="Theme.Bulle.Transparent" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>
