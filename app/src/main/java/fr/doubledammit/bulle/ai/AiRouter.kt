@@ -1,0 +1,65 @@
+package fr.doubledammit.bulle.ai
+
+import fr.doubledammit.bulle.core.ApiKeys
+import fr.doubledammit.bulle.core.AppSettings
+import fr.doubledammit.bulle.core.MainProvider
+
+enum class AiTarget { MAIN, CLAUDE }
+
+/** Destination choisie, ou raison du blocage. */
+data class RouteDecision(val target: AiTarget?, val problem: String? = null)
+
+object AiRouter {
+    private val codeSignals = Regex(
+        "```|\\b(code|coder|script|fonction|function|classe|class|méthode|bug|bugs|débog\\w*|debug\\w*|" +
+            "compil\\w*|exception|stack ?trace|traceback|regex|sql|json|yaml|python|javascript|typescript|" +
+            "kotlin|java|dart|flutter|rust|golang|html|css|bash|shell|powershell|git|refactor\\w*|algorithme|" +
+            "architecture|analyse (détaillée|approfondie|complète)|excel|vba|macro)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Vrai si la demande ressemble à du code, du débogage ou une analyse lourde. */
+    fun looksComplex(text: String): Boolean {
+        val t = text.trim()
+        return t.length > 600 || Regex("[{};]\\s*\\n").containsMatchIn(t) || codeSignals.containsMatchIn(t)
+    }
+
+    fun decide(text: String, settings: AppSettings, keys: ApiKeys, forceClaude: Boolean = false, hasImage: Boolean = false): RouteDecision {
+        val hasMain = keys.forMain(settings.mainProvider).isNotBlank()
+        if (forceClaude) {
+            return if (keys.hasClaude) RouteDecision(AiTarget.CLAUDE)
+            else RouteDecision(null, "Ajoute une clé Anthropic dans les paramètres pour envoyer à Claude.")
+        }
+        // Images : l'assistant principal (vision rapide), Claude seulement si la demande est technique.
+        if (keys.hasClaude && settings.autoRouteToClaude && looksComplex(text)) return RouteDecision(AiTarget.CLAUDE)
+        if (hasMain) return RouteDecision(AiTarget.MAIN)
+        if (keys.hasClaude) return RouteDecision(AiTarget.CLAUDE)
+        val what = if (hasImage) "pour analyser l'image" else ""
+        return RouteDecision(
+            null,
+            "Aucune clé API ${settings.mainProvider.label} ni Anthropic $what. Appui long sur la bulle → Paramètres.".replace("  ", " "),
+        )
+    }
+
+    fun client(target: AiTarget, s: AppSettings, k: ApiKeys): AiClient = when (target) {
+        AiTarget.CLAUDE -> ClaudeClient(k.anthropic, s.claudeModel)
+        AiTarget.MAIN -> if (s.mainProvider == MainProvider.OPENAI) OpenAiClient(k.openAi, s.openAiModel)
+        else GeminiClient(k.gemini, s.geminiModel)
+    }
+}
+
+object Prompts {
+    const val MAIN = "Tu es Bulle, un assistant vocal sur un téléphone Android. Réponds en français, " +
+        "de façon claire et brève (2 à 4 phrases), sans tableaux ni mise en forme lourde : ta réponse peut " +
+        "être lue à voix haute. Si on te demande du code ou une analyse longue, réponds en quelques phrases " +
+        "et propose d'envoyer la demande à Claude."
+
+    const val CLAUDE = "Tu es appelé par Bulle, un assistant mobile, pour une tâche complexe (code, débogage, " +
+        "analyse). Réponds en français. Va à l'essentiel : la réponse s'affiche sur un écran de téléphone. " +
+        "Mets tout code dans des blocs ``` en précisant le langage, et donne du code complet et directement utilisable."
+
+    const val VISION = "Tu reçois une capture d'écran ou une photo prise par l'utilisateur de Bulle, un assistant " +
+        "Android. Réponds en français, brièvement : décris ce que montre l'image, extrais le texte important, puis " +
+        "réponds précisément à sa demande. Termine TOUJOURS par une dernière ligne de la forme " +
+        "« RECHERCHE: <requête web courte> » utile pour approfondir ce que montre l'image."
+}
