@@ -132,11 +132,14 @@ class AssistantSession(context: Context, private val ui: Ui) {
     private var followUp = false
 
     init {
-        // Voix IA indisponible malgré les réessais : pas d'ancienne voix, la réponse s'affiche en texte.
+        // Jamais de sourdine du bip pendant qu'elle parle ou prépare sa voix ; son rendu avant chaque lecture.
+        voice.silencer.blocked = { speaker.isBusy }
+        speaker.beforePlayback = { voice.silencer.unmuteNow() }
         // Les yeux jouent avec le texte : chaque phrase dite peut changer l'expression.
         speaker.onSegment = { sentence ->
             ui.onExpression(ToneDetector.forSentence(sentence, replyTone))
         }
+        // Voix IA interrompue en cours de réponse malgré les réessais : la suite s'affiche en texte.
         speaker.onNaturalFailed = {
             if (reply == null) lastReply?.let { setReply(it) }
         }
@@ -199,7 +202,17 @@ class AssistantSession(context: Context, private val ui: Ui) {
         if (active) startWakeWord() else stopWakeWord()
     }
 
-    private fun scheduleWake(delayMs: Long = 400) {
+    /** Diagnostic voix (paramètres) : sourdine en cours, dernière erreur de la voix IA. */
+    val voiceDiagnostic
+        get() = "Sourdine du bip en cours : ${if (voice.silencer.isMuting) "oui" else "non"}\n" +
+            "Voix IA : ${if (speaker.natural != null) "activée" else "désactivée (pas de clé Gemini ou réglage)"}\n" +
+            "Dernière erreur voix IA : ${speaker.lastNaturalError ?: "aucune"}"
+
+    /** Rend le son de tout ce que Bulle a pu couper (bouton du diagnostic). */
+    fun restoreSound() = voice.silencer.restoreAll()
+
+    // Relance de l'écoute passive : assez espacée pour limiter les bips des services qui en jouent un.
+    private fun scheduleWake(delayMs: Long = 700) {
         main.removeCallbacks(restartWake)
         main.postDelayed(restartWake, delayMs)
     }

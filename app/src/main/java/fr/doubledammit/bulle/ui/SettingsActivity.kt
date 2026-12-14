@@ -169,12 +169,40 @@ class SettingsActivity : Activity() {
         val geminiVoiceLabel = Ui.text(this, voiceText(geminiVoice), 14f)
         col.addView(geminiVoiceLabel)
 
+        // Diagnostic : volume médias, sourdine, vibreur, dernière erreur de la voix IA.
+        val diag = Ui.text(this, "", 13f, Palette.TEXT_DIM)
+        fun refreshDiag() {
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            val vol = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val muted = am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)
+            val vibrate = am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+            diag.text = buildString {
+                append("Volume médias (sa voix) : $vol / $max")
+                if (muted) append(" — COUPÉ")
+                if (vol == 0 || muted) append("\n⚠ Monte le volume médias ou appuie sur « Rétablir le son ».")
+                append("\nSonnerie : ").append(if (vibrate) "vibreur / silencieux" else "normale")
+                append("\nDernière erreur voix IA : ").append(speaker.lastNaturalError ?: "aucune (ou pas encore testée)")
+            }
+        }
+        refreshDiag()
+        col.addView(diag)
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Rétablir le son", Palette.ORANGE) {
+                fr.doubledammit.bulle.audio.BeepSilencer(this@SettingsActivity).restoreAll()
+                refreshDiag()
+                Toast.makeText(this@SettingsActivity, "Son rétabli (médias, notifications, système).", Toast.LENGTH_SHORT).show()
+            })
+            addView(Ui.button(this@SettingsActivity, "Actualiser") { refreshDiag() })
+        })
+
         val sample = "Coucou, c'est Bulle ! Tu m'entends bien ? Dis-moi ce qui te ferait plaisir."
         fun test(androidVoice: String) {
             val key = geminiKey.input.text.toString().trim()
             speaker.natural = if (natural.isChecked && key.isNotEmpty()) Speaker.Natural(key, geminiVoice) else null
             speaker.naturalOnly = !androidFallback.isChecked
             speaker.onDone = {
+                refreshDiag()
                 speaker.lastNaturalError?.let {
                     val then = if (androidFallback.isChecked) "voix Android utilisée" else "rien n'a été dit"
                     Toast.makeText(this, "Voix IA indisponible après 3 essais ($then) : $it", Toast.LENGTH_LONG).show()

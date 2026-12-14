@@ -212,6 +212,12 @@ class Speaker(context: Context) {
      */
     var naturalOnly = true
 
+    /** Appelé juste avant chaque lecture audio (le son coupé pour le bip du micro est rendu). */
+    var beforePlayback: (() -> Unit)? = null
+
+    /** Vrai dès qu'une réponse est en préparation ou en lecture (bloque la sourdine du bip). */
+    val isBusy get() = naturalActive || (ready && tts.isSpeaking)
+
     /** Texte qui n'a pas pu être dit par la voix IA (thread principal). */
     var onNaturalFailed: ((String) -> Unit)? = null
 
@@ -282,8 +288,12 @@ class Speaker(context: Context) {
 
     // ------------------------------------------------------------ Voix naturelle
 
+    /** Au moins un morceau de la réponse en cours a été dit par la voix IA. */
+    private var spokeSomething = false
+
     private fun speakNatural(text: String, locale: String, voiceName: String, style: String, n: Natural) {
         val gen = ++generation
+        spokeSomething = false
         val chunks = naturalChunks(text)
         naturalActive = true
         producing = true
@@ -332,6 +342,7 @@ class Speaker(context: Context) {
     private fun playNext(gen: Int) {
         if (gen != generation) return
         val file = queue.removeFirstOrNull()
+        if (file != null) spokeSomething = true
         val chunkText = queueTexts.removeFirstOrNull().orEmpty()
         if (file == null) {
             if (producing) return
@@ -340,7 +351,9 @@ class Speaker(context: Context) {
             fallbackRest = null
             when {
                 rest == null -> onDone?.invoke()
-                naturalOnly -> {
+                // Voix IA seule, mais rien n'a encore été dit : on parle quand même (voix Android)
+                // plutôt que de rester muette ; si l'échec arrive en cours de route, la suite s'affiche.
+                naturalOnly && spokeSomething -> {
                     onNaturalFailed?.invoke(rest.first)
                     onDone?.invoke()
                 }
@@ -365,6 +378,7 @@ class Speaker(context: Context) {
                 playNext(gen)
             }
             mp.prepare()
+            beforePlayback?.invoke()
             mp.start()
             announceSentences(gen, chunkText, mp.duration)
         } catch (e: Exception) {
@@ -392,6 +406,7 @@ class Speaker(context: Context) {
         }
         val voice = voices(locale).let { list -> list.firstOrNull { it.name == voiceName } ?: list.firstOrNull() }
         if (voice != null) tts.voice = voice else tts.language = Locale.forLanguageTag(locale)
+        beforePlayback?.invoke()
         tts.setSpeechRate(1.0f)
         tts.setPitch(1.03f)
         // Découpage par phrases avec une courte respiration entre elles : diction moins mécanique.

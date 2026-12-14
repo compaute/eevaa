@@ -124,6 +124,13 @@ Expressions ajoutées : `TEASING` (taquine) et `INTENT` (« je te regarde »), d
   taquine, perplexe ou appuyée au milieu d'une réponse se voit dans les yeux.
 
 ## Bip du micro, voix IA constante, capacités
+- **Correctif v1.0.26** : en v1.0.25 la sourdine du bip coupait aussi notifications et système (sur
+  Samsung, cela peut basculer en vibreur et rendre la voix muette). Désormais : flux médias seul,
+  jamais pendant qu'elle parle ou prépare sa voix (`blocked`), 1,2 s max, son rendu avant chaque
+  lecture (`Speaker.beforePlayback`), réparation unique au démarrage (`restoreAll`), relance de
+  l'écoute passive espacée (700 ms). Voix IA en échec avant d'avoir rien dit → voix Android (plus
+  jamais muette). Paramètres > Voix naturelle : diagnostic (volume médias, sonnerie, dernière erreur)
+  et bouton « Rétablir le son ».
 - **Bip du micro** (`audio/BeepSilencer`, réglage « Couper le bip », activé) : la reconnaissance de
   Google / Samsung joue un bip au début et à la fin de chaque écoute ; les flux médias,
   notifications et système sont mis en sourdine juste le temps du bip, puis rétablis (et toujours
