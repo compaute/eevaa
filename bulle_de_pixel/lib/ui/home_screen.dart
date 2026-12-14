@@ -185,8 +185,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _voice.init();
     if (!mounted) return;
     final size = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     await _session.dismiss();
-    await _bridge.show(screenWidthDp: size.width, screenHeightDp: size.height);
+    await _bridge.show(screenWidthDp: size.width, screenHeightDp: size.height, devicePixelRatio: dpr);
     await _refreshOverlayState();
     if (mounted && _overlayActive) _snack('Bulle flottante lancée. Tu peux quitter l’application.');
   }

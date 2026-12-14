@@ -35,11 +35,18 @@ class OverlayBridge {
   Future<bool> isActive() => FlutterOverlayWindow.isActive();
 
   /// Lance la bulle flottante (service au premier plan + notification).
-  Future<void> show({required double screenWidthDp, required double screenHeightDp}) async {
+  Future<void> show({
+    required double screenWidthDp,
+    required double screenHeightDp,
+    required double devicePixelRatio,
+  }) async {
     if (await isActive()) return;
+    // flutter_overlay_window 1.0.2 crée la fenêtre en pixels physiques
+    // (alors que redimensionnement et déplacement sont en dp) : on convertit.
+    final sizePx = (OverlaySizes.compact * devicePixelRatio).round();
     await FlutterOverlayWindow.showOverlay(
-      width: OverlaySizes.compact,
-      height: OverlaySizes.compact,
+      width: sizePx,
+      height: sizePx,
       alignment: OverlayAlignment.topLeft,
       flag: OverlayFlag.defaultFlag,
       enableDrag: true,
