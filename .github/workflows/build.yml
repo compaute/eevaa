@@ -11,11 +11,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bulle_de_pixel
     steps:
       - uses: actions/checkout@v4
-
-      - name: Décompresser le projet
-        run: for f in *.zip; do unzip -o "$f"; done
 
       - uses: actions/setup-java@v4
         with:
@@ -27,20 +27,30 @@ jobs:
           channel: stable
           cache: true
 
+      # Clé de signature fixe : sans elle, chaque build serait signé avec une
+      # clé différente et Android refuserait d'installer la mise à jour.
+      - name: Clé de signature
+        run: mkdir -p ~/.android && cp signing/bulle.keystore ~/.android/debug.keystore
+
+      - name: Générer le dossier android/
+        run: flutter create --project-name bulle_de_pixel --org fr.doubledammit --platforms android .
+
+      - run: flutter pub get
+
+      - name: Analyse (seules les erreurs bloquent)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Tests
+        run: flutter test
+
       - name: Construire l'APK
-        working-directory: bulle_de_pixel
-        run: |
-          flutter create --project-name bulle_de_pixel --org fr.doubledammit --platforms android .
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test || echo "Des tests ont échoué, l'APK est quand même construit"
-          flutter build apk --release
+        run: flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
 
       - name: Publier dans les Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v1.0.${{ github.run_number }}" \
-            bulle_de_pixel/build/app/outputs/flutter-apk/app-release.apk \
+            build/app/outputs/flutter-apk/app-release.apk \
             --title "Bulle de Pixel v1.0.${{ github.run_number }}" \
-            --notes "APK construit automatiquement"
+            --notes "APK construit automatiquement depuis ${{ github.sha }}"

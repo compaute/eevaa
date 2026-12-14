@@ -1,0 +1,27 @@
+name: bulle_de_pixel
+description: Assistant IA "Bulle de Pixel" - bulle de pixels flottante pour Android.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_overlay_window: ^1.0.2
+  flutter_secure_storage: ^9.2.4
+  shared_preferences: ^2.3.2
+  speech_to_text: ^7.3.0
+  flutter_tts: ^4.2.0
+  http: ^1.2.2
+  package_info_plus: ^8.0.0
+  ota_update: ^7.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
