@@ -1,5 +1,7 @@
 package fr.doubledammit.bulle.ai
 
+import fr.doubledammit.bulle.command.CommandParser
+import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Zone
 
 sealed interface Segment {
@@ -17,6 +19,7 @@ object MessageParser {
         setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE),
     )
     private val anyZoneLine = Regex("^\\s*ZONE\\s*:.*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+    private val toneLine = Regex("^\\s*TON\\s*:\\s*([\\p{L}-]+).*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
     private val actionLine = Regex("^\\s*ACTION\\s*:\\s*(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
 
     /** Ordre détecté par l'IA (ligne « ACTION: … »), à exécuter par l'appli. */
@@ -55,7 +58,23 @@ object MessageParser {
     private const val MIN_ZONE = 0.06
 
     /** Réponse sans les lignes techniques « RECHERCHE: … », « ACTION: … » et « ZONE: … ». */
-    fun withoutSearchLine(reply: String) = reply.replace(searchLine, "").replace(actionLine, "").replace(anyZoneLine, "").trim()
+    fun withoutSearchLine(reply: String) =
+        reply.replace(searchLine, "").replace(actionLine, "").replace(anyZoneLine, "").replace(toneLine, "").trim()
+
+    /** Ton annoncé par l'IA (ligne « TON: taquin »…), null si absent ou inconnu. */
+    fun tone(reply: String): Expression? {
+        val word = toneLine.find(reply)?.groupValues?.get(1) ?: return null
+        return when (CommandParser.normalize(word)) {
+            "taquin", "taquine", "ironique", "provocateur", "provocatrice", "malicieux", "malicieuse", "ranjouer" -> Expression.TEASING
+            "appuye", "appuyee", "serieux", "serieuse", "regard", "insistant" -> Expression.INTENT
+            "enthousiaste", "joyeux", "joyeuse", "content", "contente" -> Expression.HAPPY
+            "curieux", "curieuse", "intrigue", "intriguee" -> Expression.CURIOUS
+            "concentre", "concentree", "technique" -> Expression.FOCUSED
+            "perplexe", "triste", "incertain", "incertaine", "desole", "desolee" -> Expression.UNSURE
+            "neutre" -> Expression.NEUTRAL
+            else -> null
+        }
+    }
 
     fun parse(reply: String): List<Segment> {
         val out = ArrayList<Segment>()

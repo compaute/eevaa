@@ -70,7 +70,12 @@ object Prompts {
         "« reste en bas à gauche », « reste en bas à droite », « range-toi en haut », « range-toi en bas », " +
         "« écrase-toi en haut », « promène-toi », « cache-toi à gauche », « cache-toi à droite », " +
         "« reviens au centre », « ne bouge plus », « analyse l'écran », « analyse une image ». " +
-        "Ajoute ensuite une phrase courte de confirmation. Sinon, pas de ligne ACTION."
+        "Ajoute ensuite une phrase courte de confirmation. Sinon, pas de ligne ACTION.\n" +
+        "Ensuite (après l'éventuelle ligne ACTION), écris TOUJOURS une ligne « TON: <mot> » qui décrit le ton " +
+        "de ta réponse, avec un seul de ces mots : taquin (ironique, provocateur, malicieux), appuye (tu regardes " +
+        "la personne droit dans les yeux pour insister ou répondre sérieusement en face), enthousiaste, curieux, " +
+        "concentre, perplexe (tu ne sais pas, tu es désolée), neutre. Cette ligne pilote tes yeux : elle n'est ni " +
+        "affichée ni lue."
 
     /** Question posée à la voix : la réponse sera dite, pas lue. */
     const val SPOKEN = "La question t'a été posée à voix haute et ta réponse sera dite par synthèse vocale : " +

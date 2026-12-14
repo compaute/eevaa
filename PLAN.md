@@ -67,6 +67,26 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
    place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
 
+## Regard expressif (yeux qui jouent avec le texte)
+Expressions ajoutées : `TEASING` (taquine) et `INTENT` (« je te regarde »), dans `core/Model.kt`.
+- **« Je te regarde » / regard verrouillé** (`FluidSwarm.lock`, 0..1 lissé) : à l'écoute, quand
+  le ton est « appuyé », quand on lui pose une question directe (« tu… ») et qu'elle répond
+  neutre, ou via `Visuals.gazeLock`. Entrée en ≈ 0,3 s avec une « mise au point » (paupières qui
+  se resserrent puis s'ouvrent grand, `MicroLife.squeeze`), yeux plus grands, contour qui s'allume
+  et pulse en vert néon, pupilles droit vers toi avec de petits ajustements toutes les 0,25–0,7 s,
+  clignements ralentis, plus de coups d'œil ; sortie douce en ≈ 0,6 s.
+- **Taquine / ironique / provocatrice** (`FluidSwarm.updateTease`, sprites `SIDE` et `SMIRK`) :
+  cycle « te regarde avec un œil plissé » (1–1,6 s) ↔ « regard en biais », paupières baissées de
+  façon asymétrique (0,7–1,1 s, côté parfois inversé) ; à chaque coup d'œil en biais, petit
+  sursaut nerveux de la masse et glissement de pixels vert néon / orange du côté du regard ; la
+  masse penche légèrement de ce côté.
+- **Ton pendant la parole** : l'IA annonce le ton par une ligne cachée `TON: <mot>` (taquin,
+  appuye, enthousiaste, curieux, concentre, perplexe, neutre ; `MessageParser.tone`), sinon
+  `ToneDetector` le devine. Pendant qu'elle parle, chaque phrase est annoncée au moment où elle est
+  dite (`Speaker.onSegment` : début de chaque énoncé en voix Android, moment estimé au prorata des
+  caractères en voix IA) et peut changer l'expression (`ToneDetector.forSentence`) : une phrase
+  taquine, perplexe ou appuyée au milieu d'une réponse se voit dans les yeux.
+
 ## Bip du micro, voix IA constante, capacités
 - **Bip du micro** (`audio/BeepSilencer`, réglage « Couper le bip », activé) : la reconnaissance de
   Google / Samsung joue un bip au début et à la fin de chaque écoute ; les flux médias,
@@ -179,6 +199,10 @@ boutons dans « Dernière réponse »).
 - Capture à la voix (« Bulle, analyse l'écran ») : réponse dite sans fenêtre de texte ;
   2e capture sans fenêtre « Partager votre écran » (partage gardé ouvert) ; avec le service
   d'accessibilité activé, plus aucune fenêtre du tout.
+- Regard : poser une question directe (« tu préfères quoi ? ») → elle te fixe (contour vert qui
+  pulse, petits ajustements) ; la taquiner (« t'es pas cap de… ») → regard en biais, œil plissé,
+  petits sursauts orange ; phrase « je ne sais pas » au milieu d'une réponse → yeux perplexes à
+  ce moment-là.
 - Bip du micro : dire « Bulle » / poser une question → plus de bip au début ni à la fin ; la
   musique et les notifications reviennent bien après.
 - Voix : enchaîner plusieurs questions → toujours la voix IA ; couper le réseau → texte affiché.

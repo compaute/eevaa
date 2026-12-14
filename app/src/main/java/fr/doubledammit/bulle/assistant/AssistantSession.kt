@@ -111,11 +111,18 @@ class AssistantSession(context: Context, private val ui: Ui) {
         private set
     val isListening get() = voice.isListening && !wakeListening
 
+    /** Ton de la réponse en cours de lecture : base des expressions phrase par phrase. */
+    private var replyTone = Expression.NEUTRAL
+
     /** La réponse en cours vient d'une question à la voix : écouter la suite après l'avoir dite. */
     private var followUp = false
 
     init {
         // Voix IA indisponible malgré les réessais : pas d'ancienne voix, la réponse s'affiche en texte.
+        // Les yeux jouent avec le texte : chaque phrase dite peut changer l'expression.
+        speaker.onSegment = { sentence ->
+            ui.onExpression(ToneDetector.forSentence(sentence, replyTone))
+        }
         speaker.onNaturalFailed = {
             if (reply == null) lastReply?.let { setReply(it) }
         }
@@ -148,6 +155,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     private val persona get() = personaText(settings.personality, settings.personalityCustom)
 
     private fun say(text: String, expression: Expression = Expression.NEUTRAL) {
+        replyTone = expression
         // Le son coupé pour le bip du micro est rendu avant qu'elle parle.
         voice.silencer.unmuteNow()
         speaker.speak(text, settings.speechLocale, settings.voiceName, voiceStyle(settings.personality, expression))
@@ -493,7 +501,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     val voiceOnly = fromVoice && currentSettings.ttsEnabled &&
                         MessageParser.parse(r.display).none { it is Segment.Code }
                     if (!voiceOnly) setReply(r)
-                    val tone = ToneDetector.detect(r.display)
+                    val tone = ToneDetector.forReply(answer, question)
+                    replyTone = tone
                     ui.onExpression(tone)
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
                     if (currentSettings.ttsEnabled) {

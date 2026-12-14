@@ -220,6 +220,18 @@ class Speaker(context: Context) {
     private var generation = 0
     private var player: MediaPlayer? = null
     private val queue = ArrayDeque<File>()
+
+    /** Texte de chaque morceau audio en attente (même ordre que [queue]). */
+    private val queueTexts = ArrayDeque<String>()
+
+    /** Texte de chaque énoncé de la voix Android, par identifiant. */
+    private val utteranceTexts = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Phrase en train d'être dite (thread principal) : permet aux yeux de jouer avec le texte.
+     * Voix IA : chaque phrase est annoncée à son moment estimé dans le morceau audio.
+     */
+    var onSegment: ((String) -> Unit)? = null
     private var producing = false
     private var naturalActive = false
 
@@ -227,7 +239,10 @@ class Speaker(context: Context) {
         ready = status == TextToSpeech.SUCCESS
         if (ready) {
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
+                override fun onStart(utteranceId: String?) {
+                    val text = utteranceTexts.remove(utteranceId ?: return) ?: return
+                    main.post { onSegment?.invoke(text) }
+                }
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId == lastUtterance) main.post { onDone?.invoke() }
                 }
@@ -293,6 +308,7 @@ class Speaker(context: Context) {
                     result.onSuccess { file ->
                         lastNaturalError = null
                         queue.addLast(file)
+                        queueTexts.addLast(chunks[i])
                         if (player == null) playNext(gen)
                     }.onFailure { e ->
                         lastNaturalError = e.message ?: e.javaClass.simpleName
@@ -316,6 +332,7 @@ class Speaker(context: Context) {
     private fun playNext(gen: Int) {
         if (gen != generation) return
         val file = queue.removeFirstOrNull()
+        val chunkText = queueTexts.removeFirstOrNull().orEmpty()
         if (file == null) {
             if (producing) return
             naturalActive = false
@@ -349,12 +366,20 @@ class Speaker(context: Context) {
             }
             mp.prepare()
             mp.start()
+            announceSentences(gen, chunkText, mp.duration)
         } catch (e: Exception) {
             mp.release()
             file.delete()
             player = null
             lastNaturalError = "Lecture audio impossible (${e.javaClass.simpleName})."
             playNext(gen)
+        }
+    }
+
+    /** Annonce chaque phrase d'un morceau audio au moment estimé (au prorata du nombre de caractères). */
+    private fun announceSentences(gen: Int, text: String, durationMs: Int) {
+        for ((offset, sentence) in sentenceTimeline(text, durationMs)) {
+            main.postDelayed({ if (gen == generation) onSegment?.invoke(sentence) }, offset)
         }
     }
 
@@ -375,6 +400,7 @@ class Speaker(context: Context) {
             val id = "bulle-${System.nanoTime()}-$i"
             if (i > 0) tts.playSilentUtterance(140, TextToSpeech.QUEUE_ADD, "pause-$id")
             if (i == chunks.lastIndex) lastUtterance = id
+            utteranceTexts[id] = chunk
             tts.speak(chunk, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
         }
     }
@@ -385,6 +411,8 @@ class Speaker(context: Context) {
         player = null
         queue.forEach { it.delete() }
         queue.clear()
+        queueTexts.clear()
+        utteranceTexts.clear()
         producing = false
         naturalActive = false
         fallbackRest = null
@@ -410,6 +438,18 @@ class Speaker(context: Context) {
 
         private const val GOOGLE_TTS = "com.google.android.tts"
         private const val MAX_CHUNK = 3500
+
+        /** Moment de départ estimé (ms) de chaque phrase d'un morceau qui dure `durationMs`. */
+        fun sentenceTimeline(text: String, durationMs: Int): List<Pair<Long, String>> {
+            val parts = sentences(text)
+            val total = parts.sumOf { it.length }.coerceAtLeast(1)
+            var before = 0
+            return parts.map { p ->
+                val at = if (durationMs > 0) durationMs.toLong() * before / total else 0L
+                before += p.length
+                at to p
+            }
+        }
 
         fun sentences(text: String) = text.split(Regex("(?<=[.!?…])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
 

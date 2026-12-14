@@ -24,7 +24,7 @@ object Capabilities {
         Capability("Changer de personnalité", "dans les paramètres : espiègle, douce ou sobre, plus des traits au choix"),
         Capability("Demander sa propre amélioration", "« améliore-toi : <idée> » crée une demande sur GitHub, préparée sur une branche à part et validée par toi"),
         Capability("Se mettre à jour", "l'appli propose les nouvelles versions publiées sur GitHub"),
-        Capability("Exprimer ses émotions", "curieuse, enthousiaste, concentrée ou perplexe selon la réponse ; yeux, couleurs et mouvements changent"),
+        Capability("Exprimer ses émotions avec ses yeux", "curieuse, enthousiaste, concentrée, perplexe, taquine (regard en biais, œil plissé) ou « je te regarde » (regard fixe) ; ses yeux suivent le ton de chaque phrase"),
     )
 
     /** Texte pour le prompt. */
