@@ -44,6 +44,9 @@ class VoiceInput(private val context: Context) {
     var isListening = false
         private set
 
+    /** Coupe le bip de début / fin d'écoute (voir [BeepSilencer]). */
+    val silencer = BeepSilencer(context)
+
     private fun obtain(): SpeechRecognizer {
         recognizer?.let { return it }
         val useOnDevice = !onDeviceFailed && Build.VERSION.SDK_INT >= 31 &&
@@ -85,6 +88,8 @@ class VoiceInput(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
         }
+        // Bip de début : sourdine jusqu'à ce que le micro soit prêt (rétablie dans onReadyForSpeech).
+        silencer.muteFor(1500)
         obtain().startListening(intent)
     }
 
@@ -96,15 +101,19 @@ class VoiceInput(private val context: Context) {
         }
         isListening = false
         main.removeCallbacksAndMessages(null)
+        // Annulation : certains téléphones jouent aussi un bip ; court silence.
+        silencer.muteFor(400)
     }
 
     fun destroy() {
         isListening = false
         reset()
+        silencer.unmuteNow()
     }
 
     private val callbacks = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) = Unit
+        // Le bip de début est joué juste avant « prêt » : on rend le son un peu après.
+        override fun onReadyForSpeech(params: Bundle?) = silencer.muteFor(350)
         override fun onBeginningOfSpeech() = Unit
 
         // Android renvoie un niveau RMS d'environ -2 à 10 dB : ramené à 0..1.
@@ -113,7 +122,8 @@ class VoiceInput(private val context: Context) {
         }
 
         override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() = Unit
+        // Bip de fin : joué entre la fin de la parole et le résultat.
+        override fun onEndOfSpeech() = silencer.muteFor(1200)
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -122,11 +132,13 @@ class VoiceInput(private val context: Context) {
 
         override fun onResults(results: Bundle?) {
             isListening = false
+            silencer.muteFor(350)
             listener?.onFinal(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
         }
 
         override fun onError(error: Int) {
             isListening = false
+            silencer.muteFor(350)
             when {
                 error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listener?.onFinal("")
                 // Reconnaissance sur l'appareil indisponible ou instable : on repasse à celle de Google.
@@ -194,6 +206,15 @@ class Speaker(context: Context) {
     /** Appelé quand la lecture complète est terminée (thread principal). */
     var onDone: (() -> Unit)? = null
 
+    /**
+     * Voix IA seule : si Gemini TTS échoue malgré les réessais, ne pas basculer sur la voix Android
+     * (voix différente, déroutante) ; la partie non dite est passée à [onNaturalFailed].
+     */
+    var naturalOnly = true
+
+    /** Texte qui n'a pas pu être dit par la voix IA (thread principal). */
+    var onNaturalFailed: ((String) -> Unit)? = null
+
     private val tts: TextToSpeech = TextToSpeech(app, { status -> onInit(status) }, GOOGLE_TTS)
     private val worker = Executors.newSingleThreadExecutor()
     private var generation = 0
@@ -255,9 +276,17 @@ class Speaker(context: Context) {
             val client = GeminiTts(n.apiKey)
             for ((i, chunk) in chunks.withIndex()) {
                 if (gen != generation) return@execute
-                val result = runCatching {
-                    val wav = client.synthesize(chunk, n.voice, style)
-                    File(app.cacheDir, "voix_${gen}_$i.wav").also { it.writeBytes(wav) }
+                // Réessais : limite de débit (429), panne passagère (5xx) ou réseau lent → même voix, pas l'ancienne.
+                var result: Result<File> = Result.failure(IllegalStateException())
+                for (attempt in 0 until MAX_ATTEMPTS) {
+                    if (gen != generation) return@execute
+                    result = runCatching {
+                        val wav = client.synthesize(chunk, n.voice, style)
+                        File(app.cacheDir, "voix_${gen}_$i.wav").also { it.writeBytes(wav) }
+                    }
+                    val e = result.exceptionOrNull() ?: break
+                    if (!isRetryable(e)) break
+                    Thread.sleep(RETRY_DELAYS_MS[attempt])
                 }
                 main.post {
                     if (gen != generation) return@post
@@ -266,16 +295,13 @@ class Speaker(context: Context) {
                         queue.addLast(file)
                         if (player == null) playNext(gen)
                     }.onFailure { e ->
-                        // Échec : la suite (non encore dite) est lue par la voix Android.
                         lastNaturalError = e.message ?: e.javaClass.simpleName
                         producing = false
                         val rest = chunks.drop(i).joinToString(" ")
-                        if (player == null && queue.isEmpty()) {
-                            naturalActive = false
-                            speakAndroid(rest, locale, voiceName)
-                        } else {
-                            fallbackRest = rest to (locale to voiceName)
-                        }
+                        // Voix IA seule (par défaut) : jamais l'ancienne voix, la suite est montrée en texte.
+                        // Sinon : la suite est lue par la voix Android.
+                        fallbackRest = rest to (locale to voiceName)
+                        if (player == null && queue.isEmpty()) playNext(gen)
                     }
                 }
                 if (result.isFailure) return@execute
@@ -295,7 +321,14 @@ class Speaker(context: Context) {
             naturalActive = false
             val rest = fallbackRest
             fallbackRest = null
-            if (rest != null) speakAndroid(rest.first, rest.second.first, rest.second.second) else onDone?.invoke()
+            when {
+                rest == null -> onDone?.invoke()
+                naturalOnly -> {
+                    onNaturalFailed?.invoke(rest.first)
+                    onDone?.invoke()
+                }
+                else -> speakAndroid(rest.first, rest.second.first, rest.second.second)
+            }
             return
         }
         val mp = MediaPlayer()
@@ -366,6 +399,15 @@ class Speaker(context: Context) {
     }
 
     companion object {
+        private const val MAX_ATTEMPTS = 3
+        private val RETRY_DELAYS_MS = longArrayOf(700, 1800, 0)
+
+        /** Erreur passagère : limite de débit, serveur indisponible, réseau (pas de code HTTP). */
+        fun isRetryable(e: Throwable): Boolean {
+            val status = (e as? fr.doubledammit.bulle.ai.AiException)?.status
+            return status == null || status == 408 || status == 429 || status in 500..599
+        }
+
         private const val GOOGLE_TTS = "com.google.android.tts"
         private const val MAX_CHUNK = 3500
 
@@ -373,9 +415,12 @@ class Speaker(context: Context) {
 
         /**
          * Morceaux pour la voix naturelle : la première phrase seule (la voix démarre vite),
-         * puis des groupes de phrases d'environ 400 caractères.
+         * puis le reste en un seul morceau (jusqu'à ~1200 caractères) : peu de requêtes,
+         * donc moins de risque d'atteindre la limite de débit de Gemini.
          */
-        fun naturalChunks(text: String, max: Int = 400): List<String> {
+        const val NATURAL_CHUNK = 1200
+
+        fun naturalChunks(text: String, max: Int = NATURAL_CHUNK): List<String> {
             val s = sentences(text)
             if (s.isEmpty()) return emptyList()
             val out = mutableListOf(s.first())

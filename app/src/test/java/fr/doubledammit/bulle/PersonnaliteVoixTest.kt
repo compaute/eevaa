@@ -63,7 +63,7 @@ class PersonnaliteVoixTest {
         val text = "Oh, bonne question ! " + "Voici une phrase assez longue pour remplir. ".repeat(20)
         val chunks = Speaker.naturalChunks(text)
         assertEquals("Oh, bonne question !", chunks.first())
-        assertTrue(chunks.drop(1).all { it.length <= 400 })
+        assertTrue(chunks.drop(1).all { it.length <= Speaker.NATURAL_CHUNK })
         assertEquals(
             Speaker.sentences(text).joinToString(" "),
             chunks.joinToString(" "),

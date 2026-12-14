@@ -34,6 +34,10 @@ data class AppSettings(
     val keepScreenShare: Boolean = true,
     /** Dire « Bulle » téléphone verrouillé / écran éteint : l'écran s'allume et elle apparaît en grand. */
     val lockScreenWake: Boolean = true,
+    /** Coupe le bip de la reconnaissance vocale au début et à la fin de chaque écoute. */
+    val muteMicBeep: Boolean = true,
+    /** Si la voix IA échoue malgré les réessais : voix Android (true) ou texte affiché (false, par défaut). */
+    val androidVoiceFallback: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
@@ -114,6 +118,8 @@ class SettingsStore(context: Context) {
             personalityCustom = prefs.getString("personalityCustom", "").orEmpty(),
             keepScreenShare = prefs.getBoolean("keepScreenShare", d.keepScreenShare),
             lockScreenWake = prefs.getBoolean("lockScreenWake", d.lockScreenWake),
+            muteMicBeep = prefs.getBoolean("muteMicBeep", d.muteMicBeep),
+            androidVoiceFallback = prefs.getBoolean("androidVoiceFallback", d.androidVoiceFallback),
         )
     }
 
@@ -140,6 +146,8 @@ class SettingsStore(context: Context) {
             .putString("personalityCustom", s.personalityCustom)
             .putBoolean("keepScreenShare", s.keepScreenShare)
             .putBoolean("lockScreenWake", s.lockScreenWake)
+            .putBoolean("muteMicBeep", s.muteMicBeep)
+            .putBoolean("androidVoiceFallback", s.androidVoiceFallback)
             .apply()
     }
 

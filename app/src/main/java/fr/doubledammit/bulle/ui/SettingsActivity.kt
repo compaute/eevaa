@@ -111,8 +111,9 @@ class SettingsActivity : Activity() {
         val wake = switch("Dire « Bulle » pour l'activer (micro en écoute quand la bulle est affichée)", s.wakeWordEnabled)
         val tts = switch("Lecture vocale des réponses (sans fenêtre de texte quand tu parles)", s.ttsEnabled)
         val follow = switch("Rester à l'écoute après sa réponse pour continuer la discussion (dis « merci » ou ne dis rien pour finir)", s.followUpListening)
+        val muteBeep = switch("Couper le bip du micro au début et à la fin de l'écoute (sourdine très brève)", s.muteMicBeep)
         val locale = field("Langue (ex. fr-FR)", s.speechLocale)
-        listOf(mic, wake, tts, follow, locale).forEach { col.addView(it) }
+        listOf(mic, wake, tts, follow, muteBeep, locale).forEach { col.addView(it) }
 
         col.addView(Ui.title(this, "Personnalité"))
         val personalities = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
@@ -134,6 +135,11 @@ class SettingsActivity : Activity() {
         col.addView(Ui.title(this, "Voix naturelle (IA)"))
         val natural = switch("Voix naturelle Gemini (plus humaine, intonation selon l'émotion ; utilise la clé Gemini, en ligne)", s.naturalVoice)
         col.addView(natural)
+        val androidFallback = switch(
+            "Si la voix IA ne répond pas (réseau, quota) : utiliser la voix Android au lieu d'afficher le texte",
+            s.androidVoiceFallback,
+        )
+        col.addView(androidFallback)
         var geminiVoice = s.geminiVoice
         fun voiceText(v: String) = "Voix IA : $v" + (AppSettings.GEMINI_VOICES[v]?.let { " ($it)" } ?: "")
         val geminiVoiceLabel = Ui.text(this, voiceText(geminiVoice), 14f)
@@ -143,9 +149,11 @@ class SettingsActivity : Activity() {
         fun test(androidVoice: String) {
             val key = geminiKey.input.text.toString().trim()
             speaker.natural = if (natural.isChecked && key.isNotEmpty()) Speaker.Natural(key, geminiVoice) else null
+            speaker.naturalOnly = !androidFallback.isChecked
             speaker.onDone = {
                 speaker.lastNaturalError?.let {
-                    Toast.makeText(this, "Voix naturelle indisponible, voix Android utilisée : $it", Toast.LENGTH_LONG).show()
+                    val then = if (androidFallback.isChecked) "voix Android utilisée" else "rien n'a été dit"
+                    Toast.makeText(this, "Voix IA indisponible après 3 essais ($then) : $it", Toast.LENGTH_LONG).show()
                 }
             }
             speaker.speak(
@@ -296,6 +304,8 @@ class SettingsActivity : Activity() {
                     personalityCustom = custom.input.text.toString().trim(),
                     keepScreenShare = keepShare.isChecked,
                     lockScreenWake = lockWake.isChecked,
+                    muteMicBeep = muteBeep.isChecked,
+                    androidVoiceFallback = androidFallback.isChecked,
                 ),
             )
             store.saveKeys(

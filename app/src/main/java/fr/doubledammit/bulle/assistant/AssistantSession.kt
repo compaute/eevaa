@@ -115,6 +115,10 @@ class AssistantSession(context: Context, private val ui: Ui) {
     private var followUp = false
 
     init {
+        // Voix IA indisponible malgré les réessais : pas d'ancienne voix, la réponse s'affiche en texte.
+        speaker.onNaturalFailed = {
+            if (reply == null) lastReply?.let { setReply(it) }
+        }
         speaker.onDone = {
             when {
                 busy || voice.isListening -> Unit
@@ -137,11 +141,15 @@ class AssistantSession(context: Context, private val ui: Ui) {
         keys = store.loadKeys()
         // Voix naturelle (Gemini TTS) si activée et clé Gemini présente ; sinon voix Android.
         speaker.natural = if (settings.naturalVoice && keys.gemini.isNotBlank()) Speaker.Natural(keys.gemini, settings.geminiVoice) else null
+        speaker.naturalOnly = !settings.androidVoiceFallback
+        voice.silencer.enabled = settings.muteMicBeep
     }
 
     private val persona get() = personaText(settings.personality, settings.personalityCustom)
 
     private fun say(text: String, expression: Expression = Expression.NEUTRAL) {
+        // Le son coupé pour le bip du micro est rendu avant qu'elle parle.
+        voice.silencer.unmuteNow()
         speaker.speak(text, settings.speechLocale, settings.voiceName, voiceStyle(settings.personality, expression))
     }
 

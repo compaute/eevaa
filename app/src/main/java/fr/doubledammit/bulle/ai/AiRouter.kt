@@ -1,5 +1,6 @@
 package fr.doubledammit.bulle.ai
 
+import fr.doubledammit.bulle.core.Capabilities
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
 import fr.doubledammit.bulle.core.MainProvider
@@ -73,7 +74,8 @@ object Prompts {
 
     /** Question posée à la voix : la réponse sera dite, pas lue. */
     const val SPOKEN = "La question t'a été posée à voix haute et ta réponse sera dite par synthèse vocale : " +
-        "réponds comme à l'oral, sans listes, sans symboles ni émojis, en une à trois phrases. " +
+        "réponds comme à l'oral, sans listes, sans symboles ni émojis, en une à trois phrases " +
+        "(sauf pour présenter tes capacités : là, tout dire). " +
         "La conversation peut continuer : tu te souviens de ce qui vient d'être dit."
 
     /** Analyse d'image demandée à la voix : réponse dite (les lignes ZONE / RECHERCHE restent, elles ne sont pas lues). */
@@ -85,7 +87,7 @@ object Prompts {
 
     /** Prompt principal avec la personnalité choisie à la place de l'identité neutre. */
     fun forMain(persona: String, spoken: Boolean): String {
-        val base = MAIN.replace(MAIN_IDENTITY, persona)
+        val base = MAIN.replace(MAIN_IDENTITY, persona) + "\n" + Capabilities.promptText()
         return if (spoken) base + "\n" + SPOKEN else base
     }
 

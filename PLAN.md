@@ -67,6 +67,20 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
    place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
 
+## Bip du micro, voix IA constante, capacités
+- **Bip du micro** (`audio/BeepSilencer`, réglage « Couper le bip », activé) : la reconnaissance de
+  Google / Samsung joue un bip au début et à la fin de chaque écoute ; les flux médias,
+  notifications et système sont mis en sourdine juste le temps du bip, puis rétablis (et toujours
+  avant que Bulle parle). Seuls les flux coupés par Bulle sont rétablis ; si l'appli s'arrête en
+  pleine sourdine, le son est rendu au prochain démarrage. Limite : un téléphone en « Ne pas
+  déranger » peut refuser la sourdine des notifications.
+- **Voix IA constante** : 3 essais (limite de débit 429, 5xx, réseau) avant d'abandonner, au plus
+  deux requêtes par réponse (première phrase, puis le reste) pour ménager le quota Gemini. Par
+  défaut, plus jamais de bascule sur la voix Android : si la voix IA échoue vraiment, la réponse
+  s'affiche en texte (réglage pour revenir à l'ancien comportement).
+- **Capacités** (`core/Capabilities`) : liste unique de tout ce que Bulle sait faire et comment le
+  demander, injectée dans le prompt principal ; à « de quoi es-tu capable ? » elle présente tout.
+
 ## Micro-vie (EEVAA n'a jamais l'air figée)
 `fluid/MicroLife` (pur, testé), branché dans `FluidSwarm` et `SwarmRenderer` :
 - clignements variés : simple, double, **décalé** (un œil après l'autre), **œil plissé** curieux ;
@@ -165,6 +179,10 @@ boutons dans « Dernière réponse »).
 - Capture à la voix (« Bulle, analyse l'écran ») : réponse dite sans fenêtre de texte ;
   2e capture sans fenêtre « Partager votre écran » (partage gardé ouvert) ; avec le service
   d'accessibilité activé, plus aucune fenêtre du tout.
+- Bip du micro : dire « Bulle » / poser une question → plus de bip au début ni à la fin ; la
+  musique et les notifications reviennent bien après.
+- Voix : enchaîner plusieurs questions → toujours la voix IA ; couper le réseau → texte affiché.
+- « De quoi es-tu capable ? » → elle présente toutes ses fonctions.
 - Micro-vie au repos : clignements parfois décalés ou un œil plissé, coups d'œil, respiration,
   petits pixels qui frémissent.
 - Écran verrouillé : verrouiller, dire « Bulle » → l'écran s'allume, grande bulle, réponse vocale,
