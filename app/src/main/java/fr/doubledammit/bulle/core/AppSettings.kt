@@ -185,6 +185,10 @@ class SettingsStore(context: Context) {
         keys.put("anthropic", k.anthropic.trim())
         keys.put("melious", k.melious.trim())
         keys.put("github", k.github.trim())
-        keys.put("mistral", k.mistral.trim())
+        keys.put("mistral", cleanApiKey(k.mistral))
     }
 }
+
+/** Clé collée telle quelle : espaces, retours à la ligne, caractères invisibles et « Bearer » retirés. */
+fun cleanApiKey(raw: String): String =
+    raw.replace(Regex("[\\s\\u200B-\\u200D\\uFEFF]"), "").removePrefix("Bearer").removePrefix("bearer")

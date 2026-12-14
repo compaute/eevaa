@@ -5,6 +5,9 @@ import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
 import fr.doubledammit.bulle.core.Expression
+import fr.doubledammit.bulle.core.cleanApiKey
+import fr.doubledammit.bulle.ai.Http
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,5 +43,13 @@ class VoixMistralTest {
         assertNull("aucune clé : voix Android", Speaker.chooseNatural(s, ApiKeys()))
         assertNull(Speaker.chooseNatural(s.copy(naturalVoice = false), ApiKeys(mistral = "m")))
         assertEquals("fr_marie", Speaker.chooseNatural(s, ApiKeys(mistral = "m"))?.voice)
+    }
+
+    @Test
+    fun cleNettoyeeEtVraiMessage() {
+        assertEquals("abcDEF123", cleanApiKey("  Bearer abc\u200BDEF 123\n"))
+        assertEquals("Invalid API Key", Http.errorMessage(JSONObject("""{"detail":"Invalid API Key"}""")))
+        assertEquals("No access to model", Http.errorMessage(JSONObject("""{"message":"No access to model","type":"x"}""")))
+        assertEquals("quota", Http.errorMessage(JSONObject("""{"error":{"message":"quota"}}""")))
     }
 }

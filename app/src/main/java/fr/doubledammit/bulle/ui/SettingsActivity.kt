@@ -24,6 +24,7 @@ import fr.doubledammit.bulle.audio.MistralTts
 import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
+import fr.doubledammit.bulle.core.cleanApiKey
 import fr.doubledammit.bulle.core.MainProvider
 import fr.doubledammit.bulle.core.Palette
 import fr.doubledammit.bulle.core.voiceStyle
@@ -215,7 +216,7 @@ class SettingsActivity : Activity() {
             // Test avec ce qui est saisi à l'écran (avant même d'enregistrer).
             speaker.natural = Speaker.chooseNatural(
                 s.copy(naturalVoice = natural.isChecked, voiceEngine = chosenEngine().name, geminiVoice = geminiVoice, mistralVoice = mistralVoice),
-                ApiKeys(gemini = geminiKey.input.text.toString().trim(), mistral = mistralKey.input.text.toString().trim()),
+                ApiKeys(gemini = geminiKey.input.text.toString().trim(), mistral = cleanApiKey(mistralKey.input.text.toString())),
             )
             speaker.naturalOnly = !androidFallback.isChecked
             speaker.onDone = {

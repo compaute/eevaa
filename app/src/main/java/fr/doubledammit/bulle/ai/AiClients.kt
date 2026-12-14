@@ -48,7 +48,15 @@ object Http {
     }
 
     fun errorMessage(json: JSONObject?): String? {
-        val err = json?.opt("error") ?: return null
+        if (json == null) return null
+        // Mistral : {"detail": "..."} ou {"message": "..."} au premier niveau.
+        val detail = json.opt("detail")
+        if (detail is String && detail.isNotBlank()) return detail
+        if (detail is org.json.JSONArray && detail.length() > 0) {
+            return detail.optJSONObject(0)?.optString("msg")?.takeIf { it.isNotBlank() } ?: detail.toString()
+        }
+        json.optString("message").takeIf { it.isNotBlank() && json.opt("error") == null }?.let { return it }
+        val err = json.opt("error") ?: return null
         return when (err) {
             is JSONObject -> err.optString("message").takeIf { it.isNotBlank() }
             is String -> err
