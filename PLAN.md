@@ -34,7 +34,16 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 - [x] 2. Fluide de pixels, postures (coin statique, écrasé en haut, repli), coins de scan (+ tests)
 - [x] 3. Overlay natif, tactile, capture d'écran / image, mise à jour auto, version affichée (+ tests)
 - [x] 4. Voix, clés chiffrées, vision et recherche par image, assistant + Claude (+ tests)
-- [ ] Gate CI verte et APK publié (voir journal ci-dessous)
+- [x] Gate CI verte et APK publié (voir journal ci-dessous)
 
 ## Journal CI
-(mis à jour à chaque itération)
+- Build 7 (b23b0d4) : tests unitaires OK, `assembleRelease` OK, release v1.0.7
+  publiée (APK 1,6 Mo). Itération 1/3, aucune correction nécessaire.
+  Avertissements restants : 3 dépréciations Android (statusBarColor,
+  SOFT_INPUT_ADJUST_RESIZE), sans effet sur le fonctionnement.
+
+## À vérifier sur téléphone (non testable en CI)
+- Overlay : glisser, aimantation coin/bord, repli, nappe écrasée, promenade.
+- Micro depuis la bulle flottante (restrictions Android en arrière-plan).
+- Capture d'écran (accord MediaProjection) + bordures de scan + analyse.
+- Mise à jour v1.0.6 (Flutter) → v1.0.7 (Kotlin) par-dessus : même identifiant et même clé.
