@@ -497,7 +497,7 @@ class FluidSwarm(
         val a = atan2(y, x)
         val d = sqrt(x * x + y * y)
         val flow = sin(a * 3 + d / cell * 0.9 - time * (3 + 4 * vortex))
-        if (flow > 0.93 && f < 3.5) return heatTone(hash(i, j, slow + 3))
+        if (flow > 0.93 && f < 3.5 && squash < 0.5) return heatTone(hash(i, j, slow + 3))
         // Courant interne violet / métal sombre.
         val current = sin(x / radius * 3.3 + time * 1.3) * cos(y / radius * 3.9 - time * 0.9) + 0.3 * sin(d / radius * 6 - time * 2)
         if (f > 2.6) return if (current > 0.35) PixelTone.CORE_LIGHT else if (current < -0.3) PixelTone.CORE_DARK else PixelTone.CORE

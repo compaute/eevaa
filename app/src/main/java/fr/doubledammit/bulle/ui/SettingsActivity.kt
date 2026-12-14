@@ -15,6 +15,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import fr.doubledammit.bulle.BuildConfig
+import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.core.ApiKeys
 import fr.doubledammit.bulle.core.AppSettings
 import fr.doubledammit.bulle.core.MainProvider
@@ -25,11 +26,18 @@ import fr.doubledammit.bulle.system.OverlayService
 /** Paramètres : clés API (chiffrées), modèles, routage, promenade, voix. */
 class SettingsActivity : Activity() {
     private lateinit var store: SettingsStore
+    private lateinit var speaker: Speaker
+
+    override fun onDestroy() {
+        speaker.shutdown()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Palette.VIOLET_DARK
         store = SettingsStore(this)
+        speaker = Speaker(this)
         val s = store.load()
         val k = store.loadKeys()
 
@@ -91,9 +99,40 @@ class SettingsActivity : Activity() {
 
         col.addView(Ui.title(this, "Voix"))
         val mic = switch("Micro (tap court sur la bulle)", s.micEnabled)
-        val tts = switch("Lecture vocale des réponses", s.ttsEnabled)
+        val wake = switch("Dire « Bulle » pour l'activer (micro en écoute quand la bulle est affichée)", s.wakeWordEnabled)
+        val tts = switch("Lecture vocale des réponses (sans fenêtre de texte quand tu parles)", s.ttsEnabled)
         val locale = field("Langue (ex. fr-FR)", s.speechLocale)
-        listOf(mic, tts, locale).forEach { col.addView(it) }
+        listOf(mic, wake, tts, locale).forEach { col.addView(it) }
+
+        // Choix de la voix : la meilleure voix disponible est proposée en premier.
+        var voiceName = s.voiceName
+        val voiceLabel = Ui.text(this, "Voix : automatique (la plus naturelle)", 14f)
+        col.addView(voiceLabel)
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Changer de voix") {
+                val voices = speaker.voices(locale.input.text.toString().ifBlank { "fr-FR" })
+                if (voices.isEmpty()) {
+                    Toast.makeText(this@SettingsActivity, "Aucune voix trouvée : installe les voix françaises de « Services vocaux Google ».", Toast.LENGTH_LONG).show()
+                    return@button
+                }
+                val names = listOf("Automatique (la plus naturelle)") + voices.map { v ->
+                    val q = if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) "★ " else ""
+                    q + v.name + if (v.isNetworkConnectionRequired) " (en ligne)" else ""
+                }
+                android.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Voix")
+                    .setItems(names.toTypedArray()) { _, which ->
+                        voiceName = if (which == 0) "" else voices[which - 1].name
+                        voiceLabel.text = "Voix : " + names[which]
+                        speaker.speak("Salut, c'est Bulle. Voilà ma voix.", locale.input.text.toString().ifBlank { "fr-FR" }, voiceName)
+                    }
+                    .show()
+            })
+            addView(Ui.button(this@SettingsActivity, "Tester", Palette.LIME) {
+                speaker.speak("Salut, c'est Bulle. Voilà ma voix.", locale.input.text.toString().ifBlank { "fr-FR" }, voiceName)
+            })
+        })
+        if (voiceName.isNotBlank()) voiceLabel.text = "Voix : $voiceName"
 
         col.addView(
             Ui.text(
@@ -120,6 +159,8 @@ class SettingsActivity : Activity() {
                     micEnabled = mic.isChecked,
                     ttsEnabled = tts.isChecked,
                     speechLocale = locale.input.value("fr-FR"),
+                    voiceName = voiceName,
+                    wakeWordEnabled = wake.isChecked,
                 ),
             )
             store.saveKeys(

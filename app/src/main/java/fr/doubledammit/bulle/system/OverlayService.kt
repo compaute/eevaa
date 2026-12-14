@@ -75,8 +75,9 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         bubble = BubbleView(this, dp(60).toFloat())
         bubbleParams = WindowManager.LayoutParams(
             dp(132), dp(132), OVERLAY_TYPE,
+            // LAYOUT_IN_SCREEN : coordonnées depuis le haut réel de l'écran (la nappe peut monter tout en haut).
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
         wm.addView(bubble, bubbleParams)
@@ -86,6 +87,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
         controller = CompanionController(this, bubble)
         applySettings()
         controller.start()
+        session.setWakeWordActive(true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -283,6 +285,10 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                     onPickImage = {
                         hidePanel()
                         onPickRequested("")
+                    },
+                    onLastReply = {
+                        hidePanel()
+                        session.showLastReply()
                     },
                     onDock = {
                         hidePanel()

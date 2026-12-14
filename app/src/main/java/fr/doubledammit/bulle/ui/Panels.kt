@@ -35,6 +35,7 @@ class MenuActions(
     val onCaptureScreen: () -> Unit,
     val onPickImage: () -> Unit,
     val onDock: () -> Unit,
+    val onLastReply: () -> Unit,
     val onSquash: () -> Unit,
     val onHide: () -> Unit,
     val onQuit: () -> Unit,
@@ -131,6 +132,7 @@ object Panels {
         item("Paramètres", action = a.onSettings)
         item(if (wanderingEnabled) "Mode Promenade : activé" else "Mode Promenade : désactivé") { a.onToggleWandering(!wanderingEnabled) }
         item("Saisie texte", action = a.onTextInput)
+        item("Dernière réponse", action = a.onLastReply)
         item("Capture d'écran et analyse", Palette.NEON_GREEN, a.onCaptureScreen)
         item("Importer une image", Palette.NEON_GREEN, a.onPickImage)
         item("Replier sur le bord", action = a.onDock)

@@ -18,6 +18,10 @@ data class AppSettings(
     val micEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
     val speechLocale: String = "fr-FR",
+    /** Voix de synthèse choisie (vide = la meilleure voix française disponible). */
+    val voiceName: String = "",
+    /** Dire « Bulle » active l'écoute (micro en écoute permanente quand la bulle est affichée). */
+    val wakeWordEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
@@ -74,6 +78,8 @@ class SettingsStore(context: Context) {
             micEnabled = prefs.getBoolean("micEnabled", d.micEnabled),
             ttsEnabled = prefs.getBoolean("ttsEnabled", d.ttsEnabled),
             speechLocale = str("speechLocale", d.speechLocale),
+            voiceName = prefs.getString("voiceName", "").orEmpty(),
+            wakeWordEnabled = prefs.getBoolean("wakeWordEnabled", d.wakeWordEnabled),
         )
     }
 
@@ -91,6 +97,8 @@ class SettingsStore(context: Context) {
             .putBoolean("micEnabled", s.micEnabled)
             .putBoolean("ttsEnabled", s.ttsEnabled)
             .putString("speechLocale", s.speechLocale)
+            .putString("voiceName", s.voiceName)
+            .putBoolean("wakeWordEnabled", s.wakeWordEnabled)
             .apply()
     }
 

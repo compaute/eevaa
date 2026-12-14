@@ -12,6 +12,7 @@ import fr.doubledammit.bulle.ai.ImageData
 import fr.doubledammit.bulle.ai.MessageParser
 import fr.doubledammit.bulle.ai.Prompts
 import fr.doubledammit.bulle.ai.Role
+import fr.doubledammit.bulle.ai.Segment
 import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.audio.VoiceInput
 import fr.doubledammit.bulle.command.Command
@@ -66,15 +67,37 @@ class AssistantSession(context: Context, private val ui: Ui) {
     private var lastImage: ImageData? = null
     private var lastImagePath: String? = null
 
+    /** Écoute passive du mot « Bulle » en cours. */
+    private var wakeListening = false
+    private var wakeEnabledByHost = false
+    private var wakeHeard = false
+    private val restartWake = Runnable { startWakeWord() }
+
     var settings = AppSettings()
         private set
     var keys = ApiKeys()
         private set
+
+    /** Réponse affichée dans la fenêtre (null si aucune). */
     var reply: Reply? = null
+        private set
+
+    /** Dernière réponse, même lue à voix haute sans fenêtre (menu « Dernière réponse »). */
+    var lastReply: Reply? = null
         private set
     var busy = false
         private set
-    val isListening get() = voice.isListening
+    val isListening get() = voice.isListening && !wakeListening
+
+    init {
+        speaker.onDone = {
+            // Fin de la lecture d'une réponse sans fenêtre : retour au repos.
+            if (reply == null && !busy && !voice.isListening) {
+                ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                scheduleWake()
+            }
+        }
+    }
 
     fun reload() {
         settings = store.load()
@@ -86,15 +109,90 @@ class AssistantSession(context: Context, private val ui: Ui) {
         store.save(settings)
     }
 
-    /** Tap court : démarre ou arrête l'écoute. */
+    // ------------------------------------------------------ Mot « Bulle »
+
+    /** L'hôte (bulle flottante ou appli au premier plan) autorise l'écoute du mot « Bulle ». */
+    fun setWakeWordActive(active: Boolean) {
+        wakeEnabledByHost = active
+        if (active) startWakeWord() else stopWakeWord()
+    }
+
+    private fun scheduleWake(delayMs: Long = 400) {
+        main.removeCallbacks(restartWake)
+        main.postDelayed(restartWake, delayMs)
+    }
+
+    private fun stopWakeWord() {
+        main.removeCallbacks(restartWake)
+        if (wakeListening) voice.stop()
+        wakeListening = false
+    }
+
+    private fun startWakeWord() {
+        reload()
+        if (!wakeEnabledByHost || !settings.wakeWordEnabled || !settings.micEnabled) return
+        if (busy || reply != null || voice.isListening || speaker.isSpeaking) return
+        wakeListening = true
+        wakeHeard = false
+        voice.start(settings.speechLocale, object : VoiceInput.Listener {
+            override fun onLevel(level: Double) {
+                if (wakeHeard) ui.onAudioLevel(level)
+            }
+
+            override fun onPartial(text: String) {
+                // Le mot est entendu : la bulle réagit tout de suite et écoute la suite.
+                if (!wakeHeard && WakeWord.find(text) != null) {
+                    wakeHeard = true
+                    speaker.stop()
+                    ui.onMode(BubbleMode.LISTENING, heavy = false, error = false)
+                }
+                if (wakeHeard) ui.onTranscript(WakeWord.after(text).orEmpty())
+            }
+
+            override fun onFinal(text: String) {
+                wakeListening = false
+                val rest = WakeWord.after(text)
+                when {
+                    rest == null -> {
+                        if (wakeHeard) ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                        scheduleWake()
+                    }
+                    rest.isBlank() -> listen()
+                    else -> submit(rest, fromVoice = true)
+                }
+            }
+
+            override fun onError(message: String) {
+                wakeListening = false
+                if (wakeHeard) ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                // Pause plus longue après une erreur pour ne pas boucler.
+                scheduleWake(3000)
+            }
+        })
+    }
+
+    // ------------------------------------------------------------ Écoute
+
+    /** Tap court : démarre ou arrête l'écoute (ou coupe la voix si elle parle). */
     fun toggleVoice() {
-        if (voice.isListening) {
+        if (speaker.isSpeaking) {
+            speaker.stop()
+            ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            scheduleWake()
+            return
+        }
+        if (voice.isListening && !wakeListening) {
             voice.stop()
             ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            scheduleWake()
             return
         }
         if (busy) return
-        speaker.stop()
+        listen()
+    }
+
+    private fun listen() {
+        stopWakeWord()
         reload()
         if (!settings.micEnabled) {
             localMessage("Micro désactivé dans les paramètres. Utilise la saisie texte (appui long).", isError = false)
@@ -106,18 +204,27 @@ class AssistantSession(context: Context, private val ui: Ui) {
             override fun onLevel(level: Double) = ui.onAudioLevel(level)
             override fun onPartial(text: String) = ui.onTranscript(text)
             override fun onFinal(text: String) {
-                if (text.isBlank()) ui.onMode(BubbleMode.IDLE, heavy = false, error = false) else submit(text)
+                if (text.isBlank()) {
+                    ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                    scheduleWake()
+                } else {
+                    submit(text, fromVoice = true)
+                }
             }
             override fun onError(message: String) = localMessage(message, isError = true)
         })
     }
 
     /** Phrase tapée ou dictée. `forceClaude` = bouton « Envoyer à Claude ». */
-    fun submit(text: String, forceClaude: Boolean = false) {
+    fun submit(text: String, forceClaude: Boolean = false, fromVoice: Boolean = false) {
         val q = text.trim()
         if (q.isEmpty()) return
-        if (!forceClaude && execute(CommandParser.parse(q), q)) return
-        ask(q, image = null, imagePath = null, forceClaude = forceClaude)
+        stopWakeWord()
+        if (!forceClaude && execute(CommandParser.parse(q), q)) {
+            scheduleWake(1500)
+            return
+        }
+        ask(q, image = null, imagePath = null, forceClaude = forceClaude, fromVoice = fromVoice)
     }
 
     /** Exécute un ordre local ; false si c'est une question pour l'IA. */
@@ -142,7 +249,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     }
 
     private fun confirm(text: String) {
-        if (settings.ttsEnabled) speaker.speak(text, settings.speechLocale)
+        if (settings.ttsEnabled) speaker.speak(text, settings.speechLocale, settings.voiceName)
     }
 
     /** Analyse d'une capture d'écran ou d'une image importée (JPEG). */
@@ -153,10 +260,11 @@ class AssistantSession(context: Context, private val ui: Ui) {
             return
         }
         val image = ImageData(Base64.encodeToString(bytes, Base64.NO_WRAP))
-        ask(question.ifBlank { "Analyse cette image." }, image, file.absolutePath, forceClaude = false)
+        ask(question.ifBlank { "Analyse cette image." }, image, file.absolutePath, forceClaude = false, fromVoice = false)
     }
 
-    private fun ask(question: String, image: ImageData?, imagePath: String?, forceClaude: Boolean) {
+    private fun ask(question: String, image: ImageData?, imagePath: String?, forceClaude: Boolean, fromVoice: Boolean) {
+        stopWakeWord()
         if (voice.isListening) voice.stop()
         speaker.stop()
         reload()
@@ -205,6 +313,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
                                 setReply(null)
                                 val said = MessageParser.withoutSearchLine(answer)
                                 if (said.isNotBlank()) confirm(said)
+                                scheduleWake(1500)
                             } else if (cmd is Command.LaunchApp) {
                                 localMessage("Je ne trouve pas l'appli « ${cmd.appName} » sur ce téléphone.", isError = false, question = question)
                             }
@@ -214,9 +323,19 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     history += ChatTurn(Role.USER, question)
                     history += ChatTurn(Role.ASSISTANT, MessageParser.withoutSearchLine(answer))
                     while (history.size > MAX_HISTORY) history.removeAt(0)
-                    setReply(Reply(answer, question, client.label, imagePath = imagePath))
+                    val r = Reply(answer, question, client.label, imagePath = imagePath)
+                    lastReply = r
+                    // Question à la voix + lecture vocale : la bulle répond sans fenêtre de texte,
+                    // sauf s'il y a du code ou une analyse d'image (boutons utiles).
+                    val voiceOnly = fromVoice && currentSettings.ttsEnabled && image == null &&
+                        MessageParser.parse(r.display).none { it is Segment.Code }
+                    if (!voiceOnly) setReply(r)
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
-                    if (currentSettings.ttsEnabled) speaker.speak(MessageParser.speakable(answer), currentSettings.speechLocale)
+                    if (currentSettings.ttsEnabled) {
+                        speaker.speak(MessageParser.speakable(answer), currentSettings.speechLocale, currentSettings.voiceName)
+                    } else if (voiceOnly) {
+                        ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+                    }
                 }.onFailure { e ->
                     setReply(Reply("${client.label} : ${e.message}", question, client.label, isError = true, imagePath = imagePath))
                     ui.onMode(BubbleMode.SPEAKING, heavy = false, error = true)
@@ -227,13 +346,18 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     /** Renvoie la dernière question (et sa dernière image) à Claude. */
     fun sendLastToClaude() {
-        val q = reply?.question?.takeIf { it.isNotBlank() } ?: return
-        ask(q, lastImage, lastImagePath, forceClaude = true)
+        val q = (reply ?: lastReply)?.question?.takeIf { it.isNotBlank() } ?: return
+        ask(q, lastImage, lastImagePath, forceClaude = true, fromVoice = false)
     }
 
     fun readAloud() {
-        val r = reply ?: return
-        speaker.speak(MessageParser.speakable(r.text), settings.speechLocale)
+        val r = reply ?: lastReply ?: return
+        speaker.speak(MessageParser.speakable(r.text), settings.speechLocale, settings.voiceName)
+    }
+
+    /** Réaffiche la dernière réponse (même si elle a été seulement lue à voix haute). */
+    fun showLastReply() {
+        lastReply?.let { setReply(it) }
     }
 
     /** Ferme la réponse, annule la requête en cours et revient au repos. */
@@ -245,10 +369,12 @@ class AssistantSession(context: Context, private val ui: Ui) {
         ui.onScan(false)
         setReply(null)
         ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+        scheduleWake()
     }
 
     fun destroy() {
-        voice.stop()
+        main.removeCallbacks(restartWake)
+        voice.destroy()
         speaker.shutdown()
         worker.shutdownNow()
     }
@@ -260,7 +386,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     private fun localMessage(text: String, isError: Boolean, question: String = "") {
         busy = false
-        setReply(Reply(text, question, "Bulle", isError = isError))
+        setReply(Reply(text, question, "Bulle", isError = isError).also { lastReply = it })
         ui.onMode(BubbleMode.SPEAKING, heavy = false, error = isError)
     }
 

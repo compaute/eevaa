@@ -99,6 +99,12 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         controller.wanderDelayMs = session.settings.wanderDelayMinutes * 60_000L
         refreshOverlayState()
         checkForUpdate()
+        session.setWakeWordActive(!OverlayService.running && inAppVisible)
+    }
+
+    override fun onPause() {
+        session.setWakeWordActive(false)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -380,6 +386,10 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
                     onPickImage = {
                         panelBox.removeAllViews()
                         onPickRequested("")
+                    },
+                    onLastReply = {
+                        panelBox.removeAllViews()
+                        session.showLastReply()
                     },
                     onDock = {
                         panelBox.removeAllViews()

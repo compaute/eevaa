@@ -44,7 +44,7 @@ class CompanionController(private val host: BubbleHost, val view: BubbleView) : 
     private val layout
         get() = PostureLayout(
             host.screenWidth, host.screenHeight, size, dp(6f), host.topInset, host.bottomInset,
-            dockW = dp(24f), dockH = dp(96f), bandH = dp(76f),
+            dockW = dp(24f), dockH = dp(96f), bandH = dp(58f),
         )
 
     var posture: Posture = Posture.Free

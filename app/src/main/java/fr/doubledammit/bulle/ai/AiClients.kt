@@ -81,13 +81,13 @@ class OpenAiClient(
         val json = Http.postJson(
             "$baseUrl/chat/completions",
             mapOf("authorization" to "Bearer $apiKey"),
-            buildBody(model, system, history), 90_000,
+            buildBody(model, system, history, fastReasoning = label == "OpenAI"), 90_000,
         )
         return parse(json)
     }
 
     companion object {
-        fun buildBody(model: String, system: String, history: List<ChatTurn>): JSONObject {
+        fun buildBody(model: String, system: String, history: List<ChatTurn>, fastReasoning: Boolean = false): JSONObject {
             val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
             for (t in history) {
                 val role = if (t.role == Role.USER) "user" else "assistant"
@@ -100,7 +100,10 @@ class OpenAiClient(
                     )
                 messages.put(JSONObject().put("role", role).put("content", content))
             }
-            return JSONObject().put("model", model).put("messages", messages)
+            val body = JSONObject().put("model", model).put("messages", messages)
+            // GPT-5 : réflexion minimale pour des réponses vocales rapides.
+            if (fastReasoning && model.startsWith("gpt-5")) body.put("reasoning_effort", "minimal")
+            return body
         }
 
         fun parse(json: JSONObject): String {

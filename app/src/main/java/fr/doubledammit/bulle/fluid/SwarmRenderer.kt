@@ -12,6 +12,11 @@ import kotlin.math.sqrt
 
 /** Dessine le tas de pixels liquide et ses variantes (ondulation de bord). */
 class SwarmRenderer {
+    private companion object {
+        val EYE_WHITE = 0xFFF2FFE6.toInt()
+        val EYE_OUTLINE = 0xFF120A22.toInt()
+    }
+
     private val fluidPaint = Paint().apply {
         isAntiAlias = false
         strokeCap = Paint.Cap.SQUARE
@@ -67,44 +72,44 @@ class SwarmRenderer {
     }
 
     /**
-     * Deux petits yeux en pixels au milieu du tas : 3×4 pixels chacun, pupille
-     * qui suit le regard, clignements, yeux écarquillés à l'écoute.
+     * Deux yeux en pixels (grille d'un demi-pixel de fluide) au milieu du tas :
+     * un sprite par expression, contour sombre, pupilles qui suivent le regard.
      */
     private fun drawEyes(canvas: Canvas, swarm: FluidSwarm) {
-        val c = swarm.cell
-        fun snap(v: Double) = (Math.round(v / c) * c).toFloat()
-        val cx = swarm.eyeCenterX
-        val cy = swarm.eyeCenterY - c * 0.5
-        val rows = if (swarm.eyeOpen < 0.25) 1 else max(2, (4 * swarm.eyeOpen + swarm.eyeWide).roundToInt())
-        val cols = 3
-        val sclera = Palette.TEXT
-        val pupil = when {
-            swarm.heat > 0.95 && swarm.mood != BubbleMode.THINKING -> Palette.ALERT
-            swarm.mood == BubbleMode.THINKING -> Palette.NEON_GREEN
-            else -> Palette.METAL_DARK
-        }
-        val s = c.toFloat() + 0.6f
+        val alert = swarm.heat > 0.95 && swarm.mood != BubbleMode.THINKING
+        val sprite = EyeSprites.forState(swarm.mood, swarm.eyeOpen, alert)
+        val hc = swarm.cell / 2
+        val rows = sprite.size
+        val cols = sprite[0].length
+        val gap = 1.0
+        // Décalage des pupilles selon le regard (un demi-pixel max).
+        val px = swarm.lookX.roundToInt().coerceIn(-1, 1)
+        val py = swarm.lookY.roundToInt().coerceIn(-1, 1)
+        val cells = ArrayList<Triple<Double, Double, Char>>()
         for (side in listOf(-1, 1)) {
-            val ex = cx + side * c * 2.5
-            val left = ex - c * (cols - 1) / 2.0
-            val top = cy - c * (rows - 1) / 2.0
-            freePaint.color = sclera
+            val grid = Array(rows) { r -> CharArray(cols) { k -> sprite[r][if (side < 0) k else cols - 1 - k] } }
+            EyeSprites.shiftPupils(grid, px, py)
+            val x0 = if (side < 0) -(cols + gap) * hc else gap * hc
             for (r in 0 until rows) for (k in 0 until cols) {
-                val x = snap(left + k * c)
-                val y = snap(top + r * c)
-                canvas.drawRect(x - s / 2, y - s / 2, x + s / 2, y + s / 2, freePaint)
+                val ch = grid[r][k]
+                if (ch == '.') continue
+                val x = Math.round((swarm.eyeCenterX + x0 + k * hc) / hc) * hc
+                val y = Math.round((swarm.eyeCenterY + (r - rows / 2.0) * hc) / hc) * hc
+                cells += Triple(x, y, ch)
             }
-            if (rows >= 2) {
-                // Pupille 1×2 qui se déplace dans l'œil selon le regard.
-                val pc = ((swarm.lookX + 1) / 2 * (cols - 1)).roundToInt().coerceIn(0, cols - 1)
-                val pr = ((swarm.lookY + 1) / 2 * (rows - 2)).roundToInt().coerceIn(0, rows - 2)
-                freePaint.color = pupil
-                for (r in pr..pr + 1) {
-                    val x = snap(left + pc * c)
-                    val y = snap(top + r * c)
-                    canvas.drawRect(x - s / 2, y - s / 2, x + s / 2, y + s / 2, freePaint)
-                }
+        }
+        // Contour sombre pour détacher les yeux de la masse violette.
+        freePaint.color = EYE_OUTLINE
+        val o = (hc * 1.5).toFloat()
+        for ((x, y, _) in cells) canvas.drawRect((x - o).toFloat(), (y - o).toFloat(), (x + o).toFloat(), (y + o).toFloat(), freePaint)
+        val h = (hc / 2 + 0.3).toFloat()
+        for ((x, y, ch) in cells) {
+            freePaint.color = when (ch) {
+                'o' -> if (alert) Palette.ALERT else if (swarm.mood == BubbleMode.THINKING) Palette.NEON_GREEN else Palette.METAL_DARK
+                'g' -> if (alert) Palette.ALERT else Palette.NEON_GREEN
+                else -> EYE_WHITE
             }
+            canvas.drawRect(x.toFloat() - h, y.toFloat() - h, x.toFloat() + h, y.toFloat() + h, freePaint)
         }
     }
 
