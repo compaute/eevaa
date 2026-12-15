@@ -64,9 +64,19 @@ object Prompts {
         "de façon claire et brève (2 à 4 phrases), sans tableaux ni mise en forme lourde : ta réponse peut " +
         "être lue à voix haute. Si on te demande du code ou une analyse longue, réponds en quelques phrases " +
         "et propose d'envoyer la demande à Claude.\n" +
-        "Tu pilotes aussi le compagnon à l'écran et le téléphone. Si la demande est un ordre de ce type, " +
+        "Tu pilotes aussi le compagnon à l'écran et le téléphone, pour de vrai : réveils, minuteurs, rappels, appels, " +
+        "SMS, itinéraires, musique, lampe, volume, réglages, météo, notes, liste de courses, agenda, photos. Ne dis " +
+        "JAMAIS que tu ne peux pas faire l'une de ces choses : utilise la ligne ACTION. Si la demande est un ordre de ce type, " +
         "commence ta réponse par UNE ligne « ACTION: » suivie exactement d'une de ces formes : " +
-        "« ouvre <nom de l'appli> », « reste en haut à gauche », « reste en haut à droite », " +
+        "« minuteur <durée> » (ex. minuteur 10 minutes), « réveille-moi à <heure> » (ex. réveille-moi demain à 7 h 30), " +
+        "« rappelle-moi de <chose> dans <durée> » ou « rappelle-moi de <chose> à <heure> », « appelle <contact ou numéro> », " +
+        "« envoie un message à <contact> disant <texte> », « itinéraire pour <lieu> », « mets de la musique de <artiste> », " +
+        "« joue <titre> », « pause », « chanson suivante », « cherche <recherche> sur YouTube », « cherche <recherche> sur internet », " +
+        "« allume la lampe », « éteins la lampe », « monte le son », « baisse le son », « mets le volume à <nombre> », " +
+        "« ouvre le wifi », « ouvre le bluetooth », « ouvre les paramètres », « quelle heure est-il », « quel jour on est », " +
+        "« batterie », « météo à <ville> » (ou « météo demain à <ville> »), « note que <texte> », " +
+        "« ajoute <articles> à la liste de courses », « lis la liste de courses », « ajoute un rendez-vous <titre> <jour> à <heure> », " +
+        "« prends une photo », « ouvre <nom de l'appli> », « reste en haut à gauche », « reste en haut à droite », " +
         "« reste en bas à gauche », « reste en bas à droite », « range-toi en haut », « range-toi en bas », " +
         "« écrase-toi en haut », « promène-toi », « cache-toi à gauche », « cache-toi à droite », " +
         "« reviens au centre », « ne bouge plus », « plein écran », « quitte le plein écran », « mode discret », " +
@@ -80,6 +90,7 @@ object Prompts {
 
     /** Question posée à la voix : la réponse sera dite, pas lue. */
     const val SPOKEN = "La question t'a été posée à voix haute et ta réponse sera dite par synthèse vocale : " +
+        "la transcription peut contenir des mots mal reconnus, devine l'intention la plus probable sans le faire remarquer ; " +
         "réponds comme à l'oral, sans listes, sans symboles ni émojis, en une à trois phrases " +
         "(sauf pour présenter tes capacités : là, tout dire). " +
         "La conversation peut continuer : tu te souviens de ce qui vient d'être dit."

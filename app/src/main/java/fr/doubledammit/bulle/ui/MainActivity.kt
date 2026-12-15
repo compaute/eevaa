@@ -94,6 +94,21 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         // Le calque doit être mesuré avant de placer le compagnon.
         layer.post { controller.start() }
         handler.post(galleryTick)
+        handleRequest(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleRequest(intent)
+    }
+
+    /** Bulle a besoin d'une autorisation pour une demande vocale (« appelle maman ») : on la demande ici. */
+    private fun handleRequest(intent: Intent?) {
+        if (intent?.action == ACTION_REQUEST_CONTACTS &&
+            checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_PERMS)
+        }
     }
 
     override fun onResume() {
@@ -143,9 +158,15 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         addView(
             Ui.card(
                 this@MainActivity, "Autorisations",
-                Ui.text(this@MainActivity, "Micro : tap court sur la bulle pour parler. Notifications : pour voir celle du service.", 14f),
+                Ui.text(
+                    this@MainActivity,
+                    "Micro : pour lui parler. Contacts : « appelle maman », « envoie un message à Paul ». " +
+                        "Notifications : pour voir celle du service.",
+                    14f,
+                ),
                 Ui.row(this@MainActivity).apply {
                     addView(Ui.button(this@MainActivity, "Micro") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERMS) })
+                    addView(Ui.button(this@MainActivity, "Contacts") { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_PERMS) })
                     if (Build.VERSION.SDK_INT >= 33) {
                         addView(Ui.button(this@MainActivity, "Notifications") {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_PERMS)
@@ -573,8 +594,10 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         return AppLauncher(this).launch(name)
     }
 
-    private companion object {
-        const val REQ_PERMS = 10
-        const val REQ_PICK = 11
+    companion object {
+        /** Ouvre l'appli pour demander l'accès aux contacts (depuis la bulle flottante). */
+        const val ACTION_REQUEST_CONTACTS = "fr.doubledammit.bulle.DEMANDE_CONTACTS"
+        private const val REQ_PERMS = 10
+        private const val REQ_PICK = 11
     }
 }

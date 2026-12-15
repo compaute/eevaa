@@ -60,7 +60,11 @@ class CommandParserTest {
 
     @Test
     fun questionsOrdinaires() {
-        assertTrue(CommandParser.parse("Quel temps fait-il demain à Lyon ?") is Command.Ask)
+        // La météo est désormais donnée localement (Open-Meteo), sans passer par l'IA.
+        assertEquals(
+            Command.Phone(fr.doubledammit.bulle.command.PhoneAction.Weather("Lyon", 1, false)),
+            CommandParser.parse("Quel temps fait-il demain à Lyon ?"),
+        )
         assertTrue(CommandParser.parse("Écris une fonction Kotlin qui trie une liste") is Command.Ask)
         val long = "Explique-moi en détail comment fonctionne la photosynthèse chez les plantes et pourquoi les feuilles sont vertes en été"
         assertTrue(CommandParser.parse(long) is Command.Ask)

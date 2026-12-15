@@ -42,6 +42,10 @@ import fr.doubledammit.bulle.audio.OfflineModels
 import fr.doubledammit.bulle.audio.Pcm
 import fr.doubledammit.bulle.audio.VoiceGate
 import android.os.SystemClock
+import fr.doubledammit.bulle.command.PhoneAction
+import fr.doubledammit.bulle.core.FailureLog
+import fr.doubledammit.bulle.system.PhoneActions
+import fr.doubledammit.bulle.system.Weather
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -123,6 +127,17 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     /** Transcription Mistral refusée (clé, droits) : plus d'essai pendant un moment. */
     private var sttRefusedUntil = 0L
+
+    /** Actions du téléphone (réveil, appel, musique…) et journal de ce qui a raté. */
+    private val phone = PhoneActions(context)
+    private val failures = FailureLog(context)
+
+    /**
+     * Précision attendue après une question de Bulle (« À quelle heure ? ») : la réponse sera lue
+     * précédée de ce début de phrase (« réveille-moi à » + « sept heures »).
+     */
+    private var pendingPrefix: String? = null
+    private var pendingAt = 0L
     private val speaker = Speaker(context)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -429,7 +444,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
      * d'abord être retranscrite plus précisément par Mistral (si une clé est enregistrée).
      */
     private fun heard(text: String, audio: ShortArray) {
-        if (CommandParser.parse(text) !is Command.Ask || !canRefine(audio)) {
+        if (pendingPrefix != null || CommandParser.parse(text) !is Command.Ask || !canRefine(audio)) {
             submit(text, fromVoice = true)
             return
         }
@@ -564,8 +579,18 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     /** Phrase tapée ou dictée. `forceClaude` = bouton « Envoyer à Claude ». */
     fun submit(text: String, forceClaude: Boolean = false, fromVoice: Boolean = false) {
-        val q = text.trim()
+        var q = text.trim()
         if (q.isEmpty()) return
+        val prefix = pendingPrefix?.takeIf { SystemClock.elapsedRealtime() - pendingAt < PENDING_MS }
+        pendingPrefix = null
+        if (prefix != null && !forceClaude) {
+            if (FollowUp.isEnding(q) || Regex("(?i)^(annule|laisse tomber|oublie|non)\\b").containsMatchIn(q)) {
+                ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
+                confirm("D'accord, j'annule.")
+                return
+            }
+            q = prefix + q
+        }
         stopWakeWord()
         if (!forceClaude && execute(CommandParser.parse(q), q, fromVoice)) {
             scheduleWake(1500)
@@ -605,9 +630,89 @@ class AssistantSession(context: Context, private val ui: Ui) {
                 ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
                 confirm(cmd.confirmation)
             }
+            is Command.Phone -> runPhone(cmd.action, question)
             is Command.Ask -> return false
         }
         return true
+    }
+
+    // ------------------------------------------------ Actions du téléphone
+
+    private fun runPhone(a: PhoneAction, question: String) {
+        when (a) {
+            is PhoneAction.NeedMore -> askMore(a.prefix, a.question)
+            is PhoneAction.Weather -> weather(a, question)
+            else -> {
+                val outcome = phone.perform(a)
+                if (!outcome.ok) failures.add(question, outcome.problem ?: "action impossible")
+                tell(outcome.say, outcome.ok, question)
+            }
+        }
+    }
+
+    /** Il manque une précision : Bulle la demande puis écoute la réponse (même sans relance automatique). */
+    private fun askMore(prefix: String, ask: String) {
+        pendingPrefix = prefix
+        pendingAt = SystemClock.elapsedRealtime()
+        ui.onExpression(Expression.CURIOUS)
+        if (settings.ttsEnabled) {
+            followUp = settings.micEnabled
+            ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
+            say(ask, Expression.CURIOUS)
+        } else {
+            setReply(Reply(ask, "", "Bulle"))
+            if (settings.micEnabled) listenFollowUp()
+        }
+    }
+
+    /** Résultat d'une action : dit à voix haute (ou affiché si la lecture vocale est coupée). */
+    private fun tell(text: String, ok: Boolean, question: String) {
+        val expression = if (ok) Expression.HAPPY else Expression.UNSURE
+        ui.onExpression(expression)
+        when {
+            text.isBlank() -> ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            settings.ttsEnabled -> {
+                ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
+                say(text, expression)
+            }
+            else -> {
+                lastReply = Reply(text, question, "Bulle", isError = !ok)
+                setReply(lastReply)
+                ui.onMode(BubbleMode.SPEAKING, heavy = false, error = !ok)
+            }
+        }
+    }
+
+    /** Météo Open-Meteo (réseau) : ville dite, sinon celle retenue ; la ville dite devient la ville par défaut. */
+    private fun weather(a: PhoneAction.Weather, question: String) {
+        val city = a.city ?: settings.weatherCity.ifBlank { null }
+        if (city == null) {
+            askMore("météo ${if (a.dayOffset == 1) "demain " else ""}à ", "Pour quelle ville ?")
+            return
+        }
+        val id = ++requestId
+        busy = true
+        ui.onExpression(Expression.FOCUSED)
+        ui.onMode(BubbleMode.THINKING, heavy = false, error = false)
+        if (settings.ttsEnabled) speaker.warmUp()
+        worker.execute {
+            val result = runCatching { Weather.report(city, a.dayOffset, a.rainFocus) }
+            main.post {
+                if (id != requestId) return@post
+                busy = false
+                result.onSuccess { (text, place) ->
+                    if (a.city != null && place.name != settings.weatherCity) {
+                        settings = settings.copy(weatherCity = place.name)
+                        store.save(settings)
+                    }
+                    lastReply = Reply(text, question, "Météo")
+                    tell(text, true, question)
+                }.onFailure { e ->
+                    failures.add(question, "météo : ${e.message}")
+                    tell(e.message ?: "La météo ne répond pas.", false, question)
+                }
+            }
+        }
     }
 
     /**
@@ -738,6 +843,13 @@ class AssistantSession(context: Context, private val ui: Ui) {
                     val action = if (image == null && target == AiTarget.MAIN) MessageParser.action(answer) else null
                     if (action != null) {
                         val cmd = CommandParser.parse(action)
+                        if (cmd is Command.Phone) {
+                            // L'action dit elle-même son résultat (ou pose sa question) : pas la phrase de l'IA.
+                            setReply(null)
+                            execute(cmd, question, fromVoice)
+                            scheduleWake(1500)
+                            return@post
+                        }
                         if (cmd !is Command.Ask) {
                             if (execute(cmd, question, fromVoice)) {
                                 setReply(null)
@@ -745,11 +857,14 @@ class AssistantSession(context: Context, private val ui: Ui) {
                                 if (said.isNotBlank()) confirm(said)
                                 scheduleWake(1500)
                             } else if (cmd is Command.LaunchApp) {
+                                failures.add(question, "appli introuvable : ${cmd.appName}")
                                 localMessage("Je ne trouve pas l'appli « ${cmd.appName} » sur ce téléphone.", isError = false, question = question)
                             }
                             return@post
                         }
                     }
+                    // Elle répond qu'elle ne peut pas : noté dans les demandes ratées (paramètres).
+                    if (image == null && FailureLog.looksLikeRefusal(answer)) failures.add(question, "l'IA a répondu ne pas pouvoir le faire")
                     history += ChatTurn(Role.USER, question)
                     history += ChatTurn(Role.ASSISTANT, MessageParser.withoutSearchLine(answer))
                     while (history.size > MAX_HISTORY) history.removeAt(0)
@@ -838,5 +953,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
         /** Clé Mistral refusée pour la transcription : on n'insiste pas pendant 30 minutes. */
         const val STT_PAUSE_MS = 30 * 60_000L
+
+        /** Une précision demandée (« À quelle heure ? ») est attendue pendant 40 secondes. */
+        const val PENDING_MS = 40_000L
     }
 }

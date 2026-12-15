@@ -18,6 +18,10 @@
     <!-- Apparaître en grand sur l'écran verrouillé quand on dit « Bulle » -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- Actions du téléphone : réveils et minuteurs réglés directement, appels et SMS par le nom du contact -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- Mise à jour depuis les Releases GitHub -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

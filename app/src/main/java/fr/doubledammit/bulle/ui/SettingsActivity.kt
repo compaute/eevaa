@@ -11,6 +11,9 @@ import fr.doubledammit.bulle.audio.ModelStore
 import fr.doubledammit.bulle.audio.OfflineListener
 import fr.doubledammit.bulle.audio.OfflineModel
 import fr.doubledammit.bulle.audio.OfflineModels
+import fr.doubledammit.bulle.core.FailureLog
+import fr.doubledammit.bulle.core.Notebook
+import fr.doubledammit.bulle.improve.SelfImprove
 import fr.doubledammit.bulle.system.ScreenshotService
 import android.provider.Settings
 import android.net.Uri
@@ -53,11 +56,13 @@ class SettingsActivity : Activity() {
     /** Lignes d'état des modèles hors ligne (texte + bouton de téléchargement). */
     private val modelRows = ArrayList<Triple<OfflineModel, TextView, TextView>>()
     private lateinit var earsDiag: TextView
+    private lateinit var contactsStatus: TextView
 
     /** État des téléchargements et de l'écoute rafraîchi tant que l'écran est visible. */
     private val ticker = object : Runnable {
         override fun run() {
             refreshOffline()
+            refreshContacts()
             handler.postDelayed(this, 700)
         }
     }
@@ -108,6 +113,12 @@ class SettingsActivity : Activity() {
             }
             OfflineListener.lastError?.let { append("\nDernier problème d'écoute : ").append(it) }
         }
+    }
+
+    private fun refreshContacts() {
+        val granted = checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        contactsStatus.text = if (granted) "Accès aux contacts : autorisé ✓ (« appelle maman »)" else "Accès aux contacts : pas encore autorisé"
+        contactsStatus.setTextColor(if (granted) Palette.NEON_GREEN else Palette.TEXT)
     }
 
     private fun formatAgo(seconds: Long) = when {
@@ -248,6 +259,94 @@ class SettingsActivity : Activity() {
         col.addView(precise)
         earsDiag = Ui.text(this, "", 13f, Palette.TEXT_DIM)
         col.addView(earsDiag)
+
+        col.addView(Ui.title(this, "Actions du téléphone"))
+        col.addView(
+            Ui.text(
+                this,
+                "Réveils, minuteurs, rappels, appels, SMS, itinéraires, musique, lampe, volume, réglages, météo, notes, " +
+                    "liste de courses, agenda, photos : compris sans IA, instantanément. Pour appeler ou écrire, l'appli " +
+                    "concernée s'ouvre pré-remplie et tu valides d'un geste.",
+                13f, Palette.TEXT_DIM,
+            ),
+        )
+        contactsStatus = Ui.text(this, "", 14f)
+        col.addView(contactsStatus)
+        col.addView(Ui.button(this, "Autoriser l'accès aux contacts") {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 30)
+        })
+        val weatherCity = field("Ville pour la météo (sinon : la dernière demandée)", s.weatherCity)
+        col.addView(weatherCity)
+        val notebook = Notebook(this)
+        val carnet = Ui.text(this, "", 13f, Palette.TEXT_DIM)
+        fun refreshCarnet() {
+            val list = notebook.list()
+            val notes = notebook.notes()
+            carnet.text = "Liste de courses : " + (if (list.isEmpty()) "vide" else list.joinToString(", ")) +
+                "\nNotes : " + (if (notes.isEmpty()) "aucune" else notes.takeLast(3).reversed().joinToString(" · ") { it.text } +
+                    if (notes.size > 3) " (+${notes.size - 3})" else "")
+        }
+        refreshCarnet()
+        col.addView(carnet)
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Vider la liste") {
+                notebook.clearList()
+                refreshCarnet()
+            })
+            addView(Ui.button(this@SettingsActivity, "Effacer les notes") {
+                notebook.clearNotes()
+                refreshCarnet()
+            })
+        })
+
+        col.addView(Ui.title(this, "Demandes ratées"))
+        val failureLog = FailureLog(this)
+        val failuresText = Ui.text(this, "", 13f, Palette.TEXT_DIM)
+        fun refreshFailures() {
+            val entries = failureLog.all()
+            failuresText.text = if (entries.isEmpty()) {
+                "Rien pour l'instant : tout ce qu'elle n'arrive pas à faire sera listé ici."
+            } else {
+                entries.takeLast(10).reversed().joinToString("\n") { "• « ${it.request} » — ${it.reason}" } +
+                    if (entries.size > 10) "\n(+${entries.size - 10} plus anciennes)" else ""
+            }
+        }
+        refreshFailures()
+        col.addView(failuresText)
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Envoyer en demande d'amélioration", Palette.ORANGE) {
+                val entries = failureLog.all()
+                if (entries.isEmpty()) {
+                    Toast.makeText(this@SettingsActivity, "Aucune demande ratée à envoyer.", Toast.LENGTH_SHORT).show()
+                    return@button
+                }
+                val draft = SelfImprove.draft(
+                    FailureLog.report(entries), BuildConfig.VERSION_NAME, "Android ${Build.VERSION.RELEASE}",
+                    "${Build.MANUFACTURER} ${Build.MODEL}",
+                )
+                val token = store.loadKeys().github
+                if (token.isBlank()) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SelfImprove.newIssueUrl(draft)))) }
+                    return@button
+                }
+                Thread {
+                    val result = runCatching { SelfImprove.createIssue(token, draft) }
+                    runOnUiThread {
+                        result.onSuccess {
+                            failureLog.clear()
+                            refreshFailures()
+                            Toast.makeText(this@SettingsActivity, "Demande n°${it.number} créée sur GitHub.", Toast.LENGTH_LONG).show()
+                        }.onFailure {
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SelfImprove.newIssueUrl(draft)))) }
+                        }
+                    }
+                }.start()
+            })
+            addView(Ui.button(this@SettingsActivity, "Effacer") {
+                failureLog.clear()
+                refreshFailures()
+            })
+        })
 
         col.addView(Ui.title(this, "Personnalité"))
         val personalities = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
@@ -598,7 +697,7 @@ class SettingsActivity : Activity() {
                     preciseTranscription = precise.isChecked,
                     localVoice = localVoice,
                     localVoiceSpeed = localSpeed,
-                    weatherCity = s.weatherCity,
+                    weatherCity = weatherCity.input.text.toString().trim(),
                 ),
             )
             store.saveKeys(
