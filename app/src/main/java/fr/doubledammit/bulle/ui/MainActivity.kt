@@ -68,6 +68,9 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     private var closeView: TextView? = null
     private var scanView: ScanCornersView? = null
     private var inAppVisible = true
+
+    /** Page au premier plan : seule condition pour écouter depuis la page (jamais en arrière-plan). */
+    private var resumed = false
     private var update: UpdateInfo? = null
     private var downloading = false
     private val galleryAnimators = ArrayList<(Double) -> Unit>()
@@ -94,10 +97,26 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         // Le calque doit être mesuré avant de placer le compagnon.
         layer.post { controller.start() }
         handler.post(galleryTick)
+        handleRequest(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleRequest(intent)
+    }
+
+    /** Bulle a besoin d'une autorisation pour une demande vocale (« appelle maman ») : on la demande ici. */
+    private fun handleRequest(intent: Intent?) {
+        if (intent?.action == ACTION_REQUEST_CONTACTS &&
+            checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_PERMS)
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         session.reload()
         controller.setLiveliness(session.settings.liveliness)
         controller.showAnimationIds = session.settings.showAnimationIds
@@ -109,6 +128,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     }
 
     override fun onPause() {
+        resumed = false
         session.setWakeWordActive(false)
         super.onPause()
     }
@@ -143,9 +163,15 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         addView(
             Ui.card(
                 this@MainActivity, "Autorisations",
-                Ui.text(this@MainActivity, "Micro : tap court sur la bulle pour parler. Notifications : pour voir celle du service.", 14f),
+                Ui.text(
+                    this@MainActivity,
+                    "Micro : pour lui parler. Contacts : « appelle maman », « envoie un message à Paul ». " +
+                        "Notifications : pour voir celle du service.",
+                    14f,
+                ),
                 Ui.row(this@MainActivity).apply {
                     addView(Ui.button(this@MainActivity, "Micro") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERMS) })
+                    addView(Ui.button(this@MainActivity, "Contacts") { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_PERMS) })
                     if (Build.VERSION.SDK_INT >= 33) {
                         addView(Ui.button(this@MainActivity, "Notifications") {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_PERMS)
@@ -254,6 +280,8 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
             else -> "Autoriser l'affichage par-dessus"
         }
         layer.visibility = if (!running && inAppVisible) View.VISIBLE else View.GONE
+        // Bulle flottante arrêtée depuis cette page : l'écoute revient ici.
+        if (resumed) session.setWakeWordActive(!running && inAppVisible)
     }
 
     private fun onOverlayButton() {
@@ -261,6 +289,8 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
             OverlayService.running -> OverlayService.stop(this)
             Settings.canDrawOverlays(this) -> {
                 session.dismiss()
+                // Une seule écoute à la fois : la bulle flottante prend le micro.
+                session.setWakeWordActive(false)
                 OverlayService.start(this)
                 Toast.makeText(this, "Bulle flottante lancée.", Toast.LENGTH_SHORT).show()
             }
@@ -573,8 +603,10 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         return AppLauncher(this).launch(name)
     }
 
-    private companion object {
-        const val REQ_PERMS = 10
-        const val REQ_PICK = 11
+    companion object {
+        /** Ouvre l'appli pour demander l'accès aux contacts (depuis la bulle flottante). */
+        const val ACTION_REQUEST_CONTACTS = "fr.doubledammit.bulle.DEMANDE_CONTACTS"
+        private const val REQ_PERMS = 10
+        private const val REQ_PICK = 11
     }
 }

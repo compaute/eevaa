@@ -23,10 +23,13 @@ sealed interface Command {
 
     /** « Améliore-toi : … » : demande d'amélioration envoyée au dépôt GitHub (voir `improve/`). */
     data class Improve(val request: String) : Command
+
+    /** Action du téléphone (réveil, appel, musique, météo…), voir [ActionParser]. */
+    data class Phone(val action: PhoneAction) : Command
 }
 
 /**
- * Parseur local des commandes de posture et des demandes visuelles :
+ * Parseur local des commandes de posture, des demandes visuelles et des actions du téléphone :
  * instantané, hors ligne, sans appel d'API. Tout le reste part à l'IA.
  */
 object CommandParser {
@@ -45,6 +48,7 @@ object CommandParser {
         if (t.isEmpty()) return Command.Ask(raw)
         improve.find(raw)?.let { return Command.Improve(it.groupValues[1].trim()) }
         if (t.length <= MAX_POSTURE_LENGTH) liveliness(t)?.let { return it }
+        ActionParser.parse(raw)?.let { return Command.Phone(it) }
         if (t.length <= MAX_POSTURE_LENGTH) posture(t)?.let { return it }
         if (t.length <= MAX_VISUAL_LENGTH) visual(t, raw)?.let { return it }
         if (t.length <= MAX_POSTURE_LENGTH) launchApp(t)?.let { return it }
