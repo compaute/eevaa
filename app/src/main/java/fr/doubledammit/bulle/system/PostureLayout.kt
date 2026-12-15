@@ -14,7 +14,7 @@ data class Box(val x: Int, val y: Int, val w: Int, val h: Int) {
 class PostureLayout(
     val screenW: Int,
     val screenH: Int,
-    /** Côté de la zone du tas de pixels. */
+    /** Côté de la zone de la masse liquide. */
     val size: Int,
     val margin: Int,
     val topInset: Int,
@@ -86,9 +86,9 @@ class PostureLayout(
 
 /**
  * Zone tactile réelle de la bulle (fenêtre transparente séparée) : seule la masse capte les
- * gestes, les coins vides et les pixels qui débordent laissent passer les touchers vers l'appli
+ * gestes, les coins vides et les gouttelettes qui débordent laissent passer les touchers vers l'appli
  * du dessous.
- *  - tas libre (carré) : le noyau central, ~62 % du côté ;
+ *  - masse libre (carré) : le noyau central, ~62 % du côté ;
  *  - nappe écrasée en haut (bande large) : la moitié centrale de la bande ;
  *  - repli sur le bord, tête qui dépasse : toute la fenêtre (déjà étroite).
  */

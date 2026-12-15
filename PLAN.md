@@ -22,9 +22,11 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 - Aucun TODO / placeholder ; clés API jamais dans le code (Android Keystore).
 
 ## Architecture (3 couches)
-- A. Moteur visuel `fluid/` : `FluidSwarm` (métaballes pixelisées, lancement, écoute,
-  réflexion, nappe écrasée, expressions), `SwarmRenderer`, `BubbleView` (tête qui dépasse),
-  `ScanCornersView` + `Agglutination` (pixels qui convergent sur la zone analysée).
+- A. Moteur visuel `fluid/` : `FluidSwarm` (champ de métaballes + gouttelettes : lancement,
+  écoute, réflexion, nappe écrasée, expressions, pseudopode), `LiquidContour` (silhouette
+  continue), `LiquidRenderer` (rendu liquide pur), `EyeShape` (yeux vectoriels), `DockSliver`
+  (goutte de bord), `BubbleView` (tête qui dépasse), `ScanCornersView` + `Agglutination`
+  (gouttelettes qui convergent sur la zone analysée), `FullScreenView` (film liquide).
 - B. Système `system/` : `OverlayService`, `CompanionController` (postures, drag,
   aimantation, repli, tête qui dépasse, visite d'une zone), `WanderBrain` (promenade),
   `PostureLayout`, `ScreenCapturer` (MediaProjection),
@@ -38,11 +40,13 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 ## Étapes
 - [x] 1. Socle Kotlin, PLAN.md, modèles d'états/postures, parseur de commandes (+ tests)
 - [x] 2. Fluide de pixels, postures (coin statique, écrasé en haut, repli), coins de scan (+ tests)
+  — rendu remplacé par le rendu liquide pur (étape 7).
 - [x] 3. Overlay natif, tactile, capture d'écran / image, mise à jour auto, version affichée (+ tests)
 - [x] 4. Voix, clés chiffrées, vision et recherche par image, assistant + Claude (+ tests)
 - [x] Gate CI verte et APK publié (voir journal ci-dessous)
 - [x] 5. Animations vivantes (branche `feat/animations-vivantes`, voir section dédiée)
 - [x] 6. Fiabilité : micro continu hors ligne, voix gratuite, vraies actions (branche `feat/fiabilite`)
+- [x] 7. Rendu liquide pur (branche `feat/rendu-liquide`, voir section dédiée)
 
 ## Fiabilité : micro, voix gratuite, vraies actions (branche `feat/fiabilite`)
 Retour utilisateur : micro qui s'active / se désactive sans arrêt, voix Android horrible, voix IA
@@ -100,11 +104,11 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    regard vers le centre de l'écran. Elle écoute ainsi ; si elle répond, elle sort en
    entier puis retourne se replier au repos. Glisser la tête la sort comme avant.
 2. **Expressions selon le ton** – `ai/ToneDetector` (texte → `Expression`), `FluidSwarm`
-   (bounce / sag / tilt / focus lissés), `EyeSprites` (FOCUS, SAD), `SwarmRenderer`.
+   (bounce / sag / tilt / focus lissés), `EyeStyle` (FOCUS, SAD), `LiquidRenderer`.
    - Curieux (écoute, réponse qui relance) : yeux grands ouverts, tête inclinée, ondulations vertes.
    - Enthousiaste : rebond, impulsions vertes et touches orange.
    - Concentré (code, technique) : paupière mi-close, regard droit, rotation et agitation réduites.
-   - Perplexe (« je ne sais pas », appli introuvable) : masse affaissée, pixels qui coulent,
+   - Perplexe (« je ne sais pas », appli introuvable) : masse affaissée, gouttes qui coulent,
      regard vers le bas, mouvement ralenti. L'alerte rouge reste réservée aux vraies erreurs.
    L'expression tient pendant la réponse puis 3 s, puis revient au neutre.
 3. **Promenade vivante** – `system/WanderBrain` (pur, testé) : trajets courbes, départ et
@@ -114,10 +118,11 @@ Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C)
    l'appelle (écoute / réponse).
 4. **Agglutination sur l'écran analysé** – `fluid/Agglutination` (pur, testé),
    `ScanCornersView`, `MessageParser.zone`, `Prompts.VISION_SCREEN`.
-   Pendant l'analyse, des pixels naissent sur les bords et coulent vers le tas ; quand la
-   réponse arrive, ils convergent et s'étirent sur la zone d'intérêt (les coins viennent
-   l'encadrer), ondulent 1,6 s, puis se redéploient vers le tas et s'estompent. La bulle se
-   place à côté de la zone en la regardant, puis revient à sa place à la fin de l'échange.
+   Pendant l'analyse, des gouttelettes naissent sur les bords et coulent vers la masse ; quand
+   la réponse arrive, elles convergent et s'étirent sur la zone d'intérêt (les coins viennent
+   l'encadrer, un liseré liquide s'y accroche), ondulent 1,6 s, puis se redéploient vers la masse
+   et s'estompent. La bulle se place à côté de la zone en la regardant et lui tend un pseudopode
+   liquide, puis revient à sa place à la fin de l'échange.
 
 ## Campagne V1.1 + V1.2 (50 animations, fiabilité, expressivité)
 Suivi détaillé : `docs/CAMPAGNE_V12.md`. Catalogue : `fluid/AnimationCatalog.kt` (enum `Anim`, numéros de
@@ -141,11 +146,11 @@ vérifier sur le téléphone.
 - Pass-through tactile : la fenêtre visible ne capte plus rien ; une fenêtre transparente limitée
   au noyau (`touchBox`) reçoit les gestes, le reste passe aux applis du dessous.
 - Vision : onde radar pendant l'analyse, onde d'échec rouge si capture / analyse échoue, repli
-  honnête vers le tas quand aucune zone n'est connue (voir « Limites Android »).
+  honnête vers la masse quand aucune zone n'est connue (voir « Limites Android »).
 
 ### Lot C — 50 animations
-- Bulle : orbite de pixels (#2), traînée de promenade (#15), impulsions carrées vert/orange de la
-  délégation (#14), ancrage dans un coin (#17), reflet néon de la nappe (#18), vibration d'alerte (#20).
+- Bulle : orbite de gouttelettes (#2), traînée de promenade (#15), impulsions structurées vert/orange
+  de la délégation (#14), ancrage dans un coin (#17), reflet néon de la nappe (#18), vibration d'alerte (#20).
 - Bord caché (`system/EdgeLife`) : coup d'œil en douce et regard de coin (#23, #24), réveil au
   toucher (#25), voix perçue (#26), curiosité le long d'un bord (#27), clignement de surveillance
   (#28), frisson d'impatience (#29), bouderie (#30), aspiration (#31), extraction (#32),
@@ -163,10 +168,10 @@ Expressions ajoutées : `TEASING` (taquine) et `INTENT` (« je te regarde »), d
   se resserrent puis s'ouvrent grand, `MicroLife.squeeze`), yeux plus grands, contour qui s'allume
   et pulse en vert néon, pupilles droit vers toi avec de petits ajustements toutes les 0,25–0,7 s,
   clignements ralentis, plus de coups d'œil ; sortie douce en ≈ 0,6 s.
-- **Taquine / ironique / provocatrice** (`FluidSwarm.updateTease`, sprites `SIDE` et `SMIRK`) :
+- **Taquine / ironique / provocatrice** (`FluidSwarm.updateTease`, styles d'yeux `SIDE` et `SMIRK`) :
   cycle « te regarde avec un œil plissé » (1–1,6 s) ↔ « regard en biais », paupières baissées de
   façon asymétrique (0,7–1,1 s, côté parfois inversé) ; à chaque coup d'œil en biais, petit
-  sursaut nerveux de la masse et glissement de pixels vert néon / orange du côté du regard ; la
+  sursaut nerveux de la masse et glissement de gouttelettes vert néon / orange du côté du regard ; la
   masse penche légèrement de ce côté.
 - **Ton pendant la parole** : l'IA annonce le ton par une ligne cachée `TON: <mot>` (taquin,
   appuye, enthousiaste, curieux, concentre, perplexe, neutre ; `MessageParser.tone`), sinon
@@ -202,12 +207,78 @@ Expressions ajoutées : `TEASING` (taquine) et `INTENT` (« je te regarde »), d
   demander, injectée dans le prompt principal ; à « de quoi es-tu capable ? » elle présente tout.
 
 ## Micro-vie (EEVAA n'a jamais l'air figée)
-`fluid/MicroLife` (pur, testé), branché dans `FluidSwarm` et `SwarmRenderer` :
+`fluid/MicroLife` (pur, testé), branché dans `FluidSwarm`, `EyeLook` et `LiquidRenderer` :
 - clignements variés : simple, double, **décalé** (un œil après l'autre), **œil plissé** curieux ;
 - **coups d'œil** rapides à gauche/droite puis retour (plus discrets en conversation, aucun
   pendant la réflexion ou quand le regard est imposé) ;
 - **respiration** lente de la masse (±3 %, plus ample au repos) ;
-- **frémissements** : quelques pixels pâles naissent en permanence au bord de la masse et y retombent.
+- **frémissements** : de petites gouttes naissent en permanence au bord de la masse, soulèvent la
+  surface (elles entrent dans le champ) et s'y refondent.
+
+## Rendu liquide pur (branche `feat/rendu-liquide`)
+Le compagnon n'est plus un tas de pixels carrés : c'est une masse de fluide visqueux continue,
+dans la même palette EVA-01 (violet #4B2E83 / #2A154B, métal #1A1A24, vert néon #39FF14 / #8CE000,
+orange #FF6B00, alerte #FF003C). Physique, états, postures et expressions sont conservés ; le rendu
+change entièrement et quelques gestes liquides s'ajoutent.
+
+- **Silhouette continue** (`fluid/LiquidContour`, pur, testé) : le champ de métaballes de
+  `FluidSwarm` est échantillonné sur une grille fine et invisible (pas = rayon / 9, calée sur les
+  multiples du pas : pas de scintillement), seulement dans la zone utile (`FluidSwarm.fieldBounds`) ;
+  la courbe iso-1 est extraite par « marching squares » (interpolation linéaire, selles tranchées par
+  la valeur au centre, boucles toujours fermées) puis lissée en courbes de Bézier par le rendu.
+  Plusieurs seuils sur le même échantillonnage : halo (0,55 et 0,78), corps (1), noyau dense (2,3).
+- **Matière** (`fluid/LiquidRenderer`) : halo diffus qui épouse la surface ; corps en dégradé violet
+  profond → violet sombre → métal sombre éclairé d'en haut à gauche ; noyau plus dense ; courants
+  internes qui dérivent ; filaments d'énergie en spirale (discrets au repos, vifs et rapides en
+  réflexion, vert → orange → rouge avec la chauffe) ; cœur qui rougeoie en chauffe ; reflet interne
+  du bord en bas à droite (citron → orange) ; reflet spéculaire ; liseré lumineux vert néon (orange
+  à l'écoute, en chauffe et au flash du lancement, rouge en alerte), plus vif du côté de la lumière.
+  Halos en traits translucides superposés (pas de `BlurMaskFilter`, non accéléré avant Android 9).
+- **Fluide vivant** : lobes inégaux et gouttes éloignées qui s'étirent, s'étranglent (goulot) et
+  fusionnent ; gouttelettes rappelées qui entrent dans le champ et soulèvent la surface avant de s'y
+  refondre (`FluidSwarm.selectMerging`, 10 au plus) ; gouttelettes libres en larmes étirées selon
+  leur vitesse (gelée violette liserée de néon, ou gouttes de lumière), voilées tant qu'elles sont
+  dans la masse ; ondes concentriques (`Ripple`) avec les couronnes de gouttelettes (écoute,
+  enthousiasme, flash) ; orbite de gouttelettes ; germe lumineux au lancement.
+- **Yeux vectoriels** (`fluid/EyeShape` : `EyeStyle`, `EyeLook`, `EyeGeometry`, purs, testés) : blanc
+  elliptique découpé par deux paupières (Sutherland–Hodgman, sans masque de découpe), grande pupille
+  qui suit le regard sans jamais sortir du blanc, deux reflets. Fermeture continue (clignements doux
+  ou décalés, clin d'œil en sortie de bord) ; « je te regarde » (grands yeux, contour qui s'allume en
+  vert néon et pulse) ; taquine (œil opposé au biais plissé, paupière basse relevée, l'autre en biais,
+  liseré néon : plissement asymétrique) ; perplexe / un peu triste (sourcils tombants, coin extérieur
+  de la paupière plus bas, petites pupilles basses) ; concentrée (paupière néon à mi-hauteur) ;
+  réflexion (pupilles levées) ; yeux rieurs ^^ ; > < d'erreur ; joues orangées.
+- **Postures** : statique dans un coin (respiration contenue, plus de frémissements) ; « écrase-toi
+  en haut » : nappe collée au haut de l'écran dont le bas pend en festons visqueux qui ondulent,
+  crête vert néon nette, reflet vert néon parallèle au bord libre et éclat qui balaie la nappe, yeux
+  dans son épaisseur ; promenade : la masse s'étire en goutte qui glisse et laisse une traînée ;
+  repli : goutte aplatie contre le bord (`fluid/DockSliver`, pur, testé : profil épais au milieu,
+  vagues, réveil au toucher, voix perçue, frisson, bouderie qui s'affaisse, notification orange qui
+  descend le bord, alerte rouge, sommeil) ; tête qui sort du bord avec ses yeux et son clin d'œil.
+- **Agglutination** : gouttelettes aspirées des bords vers la masse puis agglutinées sur la zone,
+  liseré liquide ondulant accroché autour (`Agglutination.cling`), coins aux angles arrondis,
+  balayage en surface liquide ondulante avec traînée en dégradé, onde radar et contour d'échec
+  lisses ; la masse tend un **pseudopode** vers la zone visitée (`Visuals.reachX/reachY` envoyés par
+  `CompanionController` : goulot puis bout renflé), résorbé à la fin de la visite.
+- **Plein écran** (`FullScreenView`) : film liquide le long des bords dont le bord intérieur ondule
+  (plus ample à l'écoute, presque immobile en lecture), teinté selon le ton avec des gouttes de la
+  teinte secondaire qui le parcourent ; comètes liquides de réflexion ; cadre arrondi du code ;
+  essaim de gouttelettes à l'ouverture et à la rétraction ; dernier reflet en goutte qui s'étale.
+- **Batterie / cadence** : `PowerProfile` inchangé (60 / 24 / 10 i/s, budget de particules) ; champ
+  évalué sans allocation (tableaux compacts, interface `ScalarField` sans lambda), échantillonnage
+  limité à la zone utile, tableaux, chemins et dégradés réutilisés d'une image à l'autre. Mesure JVM
+  (x86, 2 cœurs) de la partie calcul : ≈ 0,15 ms par image (champ + 4 seuils).
+- **Personnalité** : Bulle se décrit comme une créature de fluide visqueux aux reflets vert néon
+  (plus de « pixels » dans ses allusions).
+- **Aperçu hors appareil** : la géométrie réelle (contours, yeux, gouttelettes) a été exportée pour
+  13 états et redessinée en cairo pour vérifier l'allure ; le rendu Android lui-même reste à valider
+  sur le téléphone.
+
+À vérifier sur téléphone (rendu liquide) : fluidité à 60 i/s en écoute et en réflexion, à 24 / 10 i/s
+au repos et sur le bord ; bords lisses (anticrénelage) d'Android 8 à 15 ; aucune marche ni grille
+visible ; nappe écrasée en haut (festons, crête, reflet) ; goutte de bord (toucher, notification,
+bouderie) ; yeux (clignements, clin d'œil, taquine, perplexe, « je te regarde ») ; agglutination
+(liseré, pseudopode) ; plein écran (film, comètes).
 
 ## Écran verrouillé
 `ui/LockScreenActivity`, `system/BubbleMirror`, réglage « Écran verrouillé » (activé par défaut).
@@ -248,10 +319,10 @@ agent Claude Code optionnel (secret `ANTHROPIC_API_KEY`), garde-fous
 - **Capture d'écran (MediaProjection)** : on obtient seulement des pixels, aucune
   information sur les éléments affichés par les autres applis. La zone d'intérêt est donc
   une **estimation de l'IA** (ligne « ZONE: x1,y1,x2,y2 » en millièmes de l'image), qui peut
-  être imprécise ; si elle manque, est invalide ou couvre presque tout l'écran, les pixels
-  convergent en anneau autour du tas (comportement de repli fluide).
+  être imprécise ; si elle manque, est invalide ou couvre presque tout l'écran, les gouttelettes
+  convergent en anneau autour de la masse (comportement de repli fluide).
 - **Image importée (galerie)** : elle ne correspond à rien à l'écran, donc pas de zone :
-  convergence vers le tas.
+  convergence vers la masse.
 - **Service d'accessibilité** : utilisé **seulement en option pour prendre la capture**
   (`system/ScreenshotService`, `takeScreenshot`, Android 11+), sans lecture du contenu des
   fenêtres (`canRetrieveWindowContent=false`). Il donnerait aussi les positions exactes des
@@ -297,13 +368,13 @@ boutons dans « Dernière réponse »).
 - Mise à jour v1.0.6 (Flutter) → v1.0.7 (Kotlin) par-dessus : même identifiant et même clé.
 - Repliée sur un bord, dire « Bulle » ou taper : seule la tête sort (clin d'œil, regard vers
   le centre), écoute ; une réponse la fait sortir puis elle retourne se replier.
-- Expressions : « je ne sais pas » → tas affaissé, pixels qui coulent ; réponse enjouée →
+- Expressions : « je ne sais pas » → masse affaissée, gouttes qui coulent ; réponse enjouée →
   rebond orange/vert ; code → paupière mi-close ; écoute → tête inclinée.
 - Promenade (paramètres) : trajets courbes, pauses où elle regarde autour, retour au poste
   quand on l'appelle.
-- Capture d'écran : pixels aspirés vers le tas, puis agglutinés sur l'élément cité, bulle
-  à côté ; zone imprécise possible (estimation IA). Bouton « Tester le scan et
-  l'agglutination » dans l'appli pour voir l'effet sans clé.
+- Capture d'écran : gouttelettes aspirées vers la masse, puis agglutinées sur l'élément cité
+  (liseré liquide autour), bulle à côté qui tend un pseudopode ; zone imprécise possible
+  (estimation IA). Bouton « Tester le scan et l'agglutination » dans l'appli pour voir l'effet sans clé.
 - Conversation : poser une question à la voix, attendre la fin de la réponse, enchaîner
   sans redire « Bulle » ; dire « merci » ou se taire → elle se range.
 - Voix naturelle : Paramètres → Voix naturelle → Tester (message si Gemini TTS échoue, avec
@@ -323,7 +394,7 @@ boutons dans « Dernière réponse »).
 - Voix : enchaîner plusieurs questions → toujours la voix IA ; couper le réseau → texte affiché.
 - « De quoi es-tu capable ? » → elle présente toutes ses fonctions.
 - Micro-vie au repos : clignements parfois décalés ou un œil plissé, coups d'œil, respiration,
-  petits pixels qui frémissent.
+  surface qui frémit (petites gouttes qui la soulèvent).
 - Écran verrouillé : verrouiller, dire « Bulle » → l'écran s'allume, grande bulle, réponse vocale,
   elle se range seule. Tester écran éteint (dépend du téléphone).
 - « Améliore-toi : <idée> » → page GitHub pré-remplie (ou Issue directe avec jeton) ; vérifier

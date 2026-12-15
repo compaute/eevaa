@@ -4,7 +4,7 @@ import fr.doubledammit.bulle.command.CommandParser
 import fr.doubledammit.bulle.core.Expression
 
 /**
- * Devine le ton d'une réponse pour adapter l'expression du tas :
+ * Devine le ton d'une réponse pour adapter l'expression de la masse :
  * perplexe (« je ne sais pas »), concentré (code, technique),
  * enthousiaste (positif, exclamations), curieux (relance par une question).
  */

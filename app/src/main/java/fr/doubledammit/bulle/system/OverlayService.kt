@@ -57,7 +57,7 @@ import java.io.File
 
 /**
  * Service au premier plan qui affiche le compagnon par-dessus les autres
- * applis (SYSTEM_ALERT_WINDOW) : fenêtre du tas de pixels, fenêtre de
+ * applis (SYSTEM_ALERT_WINDOW) : fenêtre de la masse liquide, fenêtre de
  * panneau (réponse, menu, saisie), effet de scan et cible de fermeture.
  */
 class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
@@ -75,7 +75,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     private var panel: View? = null
     private var panelIsReply = false
 
-    /** Calque plein écran (cadre de pixels, flux, ambiance), null hors plein écran. */
+    /** Calque plein écran (film liquide des bords, comètes, ambiance), null hors plein écran. */
     private var fullView: FullScreenView? = null
     private var scanView: ScanCornersView? = null
     private var closeView: TextView? = null
@@ -100,7 +100,7 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
-        // La fenêtre visible ne capte aucun toucher (pixels qui débordent, coins vides) ;
+        // La fenêtre visible ne capte aucun toucher (gouttelettes qui débordent, coins vides) ;
         // une fenêtre transparente au-dessus du noyau reçoit les gestes.
         bubbleParams.flags = bubbleParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         wm.addView(bubble, bubbleParams)
@@ -493,14 +493,14 @@ class OverlayService : Service(), BubbleHost, AssistantSession.Ui {
     private fun showScanWindow(show: Boolean) {
         val existing = scanView
         if (!show) {
-            // Fin sans zone : les pixels refluent vers le tas, puis la fenêtre disparaît.
+            // Fin sans zone : les gouttelettes refluent vers la masse, puis la fenêtre disparaît.
             existing?.release { removeScanWindow(existing) }
             return
         }
         // Nouvelle analyse pendant que l'effet précédent reflue : on repart d'un effet neuf.
         existing?.let { removeScanWindow(it) }
         val v = ScanCornersView(this)
-        // Les pixels sont aspirés vers le tas (fenêtre plein écran : px écran ≈ px de la vue).
+        // Les gouttelettes sont aspirées vers la masse (fenêtre plein écran : px écran ≈ px de la vue).
         val b = controller.box
         v.setSink(b.centerX.toFloat(), b.centerY.toFloat())
         val p = WindowManager.LayoutParams(

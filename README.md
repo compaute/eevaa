@@ -1,7 +1,8 @@
 # Bulle de Pixel
 
-Compagnon IA Android : un tas de pixels liquide (violet, vert néon, orange) qui
-flotte par-dessus les autres applis, comprend des commandes de posture, analyse
+Compagnon IA Android : une masse de fluide visqueux (violet profond et métal sombre,
+reflets vert néon et orange) qui flotte par-dessus les autres applis, se déforme,
+s'étire et se rassemble en continu, comprend des commandes de posture, analyse
 l'écran ou une image et répond via OpenAI ou Gemini, avec délégation à Claude.
 
 ## Installer / mettre à jour
@@ -17,10 +18,10 @@ affichée en haut de l'écran principal et dans le menu de la bulle.
 | Tap court | Écoute / arrêt (ferme la réponse si affichée) |
 | Appui long | Menu : paramètres, promenade, saisie, capture d'écran, image, replier, écraser, masquer, quitter |
 | Glisser | Déplace ; relâché, s'aimante au bord ou au coin le plus proche |
-| Pousser contre un bord | Se replie : fine ondulation verte ; tap pour ressortir |
+| Pousser contre un bord | Se replie : goutte aplatie contre le bord, liseré vert qui respire ; tap pour ressortir |
 | Glisser en bas au centre | Ferme la bulle |
 | « reste statique en haut à droite » | Coin fixe, sans promenade |
-| « écrase-toi en haut » | Nappe liquide sur toute la largeur, reflet vert |
+| « écrase-toi en haut » | Nappe liquide collée en haut sur toute la largeur, crête et reflet vert néon |
 | « promène-toi » / « reviens au centre » / « cache-toi sur le bord » | Postures |
 | « analyse l'écran », « traduis ce qu'il y a à l'écran » | Capture + bordures de scan aux coins + analyse |
 | « analyse une image » | Import depuis la galerie + analyse |
@@ -48,7 +49,7 @@ Les réponses d'analyse d'image proposent « Rechercher » (recherche web) et
   Appelée repliée, seule une petite tête (84×120 dp) sort du bord pour écouter.
 - **Agglutination sur l'écran** : la capture ne donne que des pixels, pas la position
   des éléments des autres applis ; la zone d'intérêt est estimée par l'IA (ligne
-  `ZONE:`), sinon les pixels convergent autour de la bulle. Pas de service
+  `ZONE:`), sinon les gouttelettes convergent autour de la bulle. Pas de service
   d'accessibilité (autorisation trop intrusive). Détails dans `PLAN.md`.
 
 ## Voix et personnalité
@@ -60,6 +61,13 @@ Les réponses d'analyse d'image proposent « Rechercher » (recherche web) et
   au choix ; repli automatique sur la voix Android.
 - Modèles hors ligne (41 Mo + 129 Mo) téléchargés une fois, automatiquement en Wi-Fi.
 - Personnalité au choix dans les paramètres (Espiègle et chaleureuse par défaut) + traits libres.
+
+## Rendu
+Rendu liquide pur (`fluid/`) : la silhouette est la courbe d'un champ de métaballes,
+extraite par « marching squares » et lissée en courbes de Bézier — aucune grille ni
+pixel carré visible. Corps en dégradé violet, liseré et reflets vert néon / orange / rouge
+selon l'état, yeux vectoriels, gouttelettes en larmes. Détails dans `PLAN.md`
+(section « Rendu liquide pur »).
 
 ## Développement
 ```

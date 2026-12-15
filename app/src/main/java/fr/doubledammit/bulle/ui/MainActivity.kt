@@ -247,7 +247,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
             Ui.row(this).apply {
                 addView(Ui.button(this@MainActivity, "Rejouer le lancement") { recreate() })
                 addView(Ui.button(this@MainActivity, "Tester le scan et l'agglutination") {
-                    // Démo : scan, puis agglutination sur une zone fictive et retour vers le tas.
+                    // Démo : scan, puis agglutination sur une zone fictive et retour vers la masse.
                     onScan(true)
                     handler.postDelayed({ onFocusZone(Zone(0.15, 0.3, 0.85, 0.42)) }, 2500)
                 })
@@ -562,7 +562,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
         v.fail { removeScan(v) }
     }
 
-    /** Dans l'appli, seules les images importées sont analysées : convergence vers le tas. */
+    /** Dans l'appli, seules les images importées sont analysées : convergence vers la masse. */
     override fun onFocusZone(zone: Zone?) {
         val v = scanView ?: return
         v.setSink(bubbleCenterInRoot()[0], bubbleCenterInRoot()[1])

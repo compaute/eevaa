@@ -78,12 +78,12 @@ class AssistantSession(context: Context, private val ui: Ui) {
         fun onPickRequested(question: String)
         fun onScan(active: Boolean)
 
-        /** Ton de la réponse : expression du tas (curieux, enthousiaste, concentré, perplexe). */
+        /** Ton de la réponse : expression de la masse (curieux, enthousiaste, concentré, perplexe). */
         fun onExpression(expression: Expression)
 
         /**
          * Fin de l'analyse d'image : zone d'intérêt estimée (fractions 0..1 de la capture) sur laquelle
-         * les pixels s'agglutinent, ou null (image importée, zone inconnue) : convergence vers le tas.
+         * les gouttelettes s'agglutinent, ou null (image importée, zone inconnue) : convergence vers la masse.
          */
         fun onFocusZone(zone: Zone?)
 
@@ -856,7 +856,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
                 if (id != requestId) return@post
                 busy = false
                 result.onSuccess { answer ->
-                    // Analyse terminée : les pixels s'agglutinent sur la zone vue (estimée par l'IA), puis reviennent.
+                    // Analyse terminée : les gouttelettes s'agglutinent sur la zone vue (estimée par l'IA), puis reviennent.
                     if (image != null) ui.onFocusZone(if (fromScreen) MessageParser.zone(answer) else null)
                     // L'IA a reconnu un ordre (ouvrir une appli, posture…) : on l'exécute.
                     val action = if (image == null && target == AiTarget.MAIN) MessageParser.action(answer) else null
