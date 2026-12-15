@@ -38,6 +38,7 @@ import fr.doubledammit.bulle.audio.MistralStt
 import fr.doubledammit.bulle.audio.ModelDownloads
 import fr.doubledammit.bulle.audio.ModelStore
 import fr.doubledammit.bulle.audio.OfflineListener
+import fr.doubledammit.bulle.audio.OfflineModel
 import fr.doubledammit.bulle.audio.OfflineModels
 import fr.doubledammit.bulle.audio.Pcm
 import fr.doubledammit.bulle.audio.VoiceGate
@@ -248,11 +249,29 @@ class AssistantSession(context: Context, private val ui: Ui) {
     fun setWakeWordActive(active: Boolean) {
         wakeEnabledByHost = active
         if (active) {
+            // Seul l'hôte actif (page ou bulle flottante) annonce les modèles qui viennent d'arriver.
+            ModelDownloads.onInstalled = announceModel
             startWakeWord()
         } else {
+            if (ModelDownloads.onInstalled === announceModel) ModelDownloads.onInstalled = null
             stopWakeWord()
             earsOff()
         }
+    }
+
+    private val announceModel: (OfflineModel) -> Unit = { m -> onModelReady(m) }
+
+    /** Modèle hors ligne installé : la nouvelle écoute prend le relais, la nouvelle voix se présente. */
+    private fun onModelReady(m: OfflineModel) {
+        reload()
+        if (m.id == OfflineModels.LISTEN.id) {
+            if (!busy && !speaker.isSpeaking) scheduleWake(300)
+            return
+        }
+        if (busy || speaker.isSpeaking || reply != null || !settings.ttsEnabled || speaker.natural?.engine != Speaker.Engine.LOCAL) return
+        ui.onExpression(Expression.HAPPY)
+        ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
+        say("Ma nouvelle voix est prête : elle marche sans Internet, et c'est gratuit !", Expression.HAPPY)
     }
 
     /** Diagnostic voix (paramètres) : sourdine en cours, dernière erreur de la voix IA. */
@@ -584,7 +603,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         val prefix = pendingPrefix?.takeIf { SystemClock.elapsedRealtime() - pendingAt < PENDING_MS }
         pendingPrefix = null
         if (prefix != null && !forceClaude) {
-            if (FollowUp.isEnding(q) || Regex("(?i)^(annule|laisse tomber|oublie|non)\\b").containsMatchIn(q)) {
+            if (FollowUp.isEnding(q) || CommandParser.normalize(q) in CANCEL_WORDS) {
                 ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
                 confirm("D'accord, j'annule.")
                 return
@@ -956,5 +975,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
         /** Une précision demandée (« À quelle heure ? ») est attendue pendant 40 secondes. */
         const val PENDING_MS = 40_000L
+
+        /** Réponses qui annulent la demande en attente (phrase entière seulement). */
+        val CANCEL_WORDS = setOf("annule", "annuler", "oublie", "oublie ca", "laisse tomber", "laisse")
     }
 }
