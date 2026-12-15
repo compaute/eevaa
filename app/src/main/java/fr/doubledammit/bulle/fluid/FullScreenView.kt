@@ -2,24 +2,33 @@ package fr.doubledammit.bulle.fluid
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.Choreographer
 import android.view.View
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Palette
 import fr.doubledammit.bulle.core.Visuals
-import kotlin.math.floor
+import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Calque plein écran (fenêtre non tactile) : cadre de pixels, flux de réflexion, ambiance selon le
- * ton, mise en avant du code, rétractions et onde d'alerte (voir [FullScreenFx]).
+ * Calque plein écran (fenêtre non tactile), tout en liquide : film lumineux qui épouse les bords
+ * de l'écran et ondule selon l'état et le ton, comètes de réflexion, mise en avant du code,
+ * essaim de gouttelettes à l'ouverture et à la rétraction, dernier reflet et onde d'alerte
+ * (voir [FullScreenFx]).
  */
 class FullScreenView(context: Context) : View(context), Choreographer.FrameCallback {
     val fx = FullScreenFx()
-    private val paint = Paint().apply { isAntiAlias = false }
-    private val cell = 6 * resources.displayMetrics.density
+
+    /** Unité de taille (px). */
+    private val unit = 6 * resources.displayMetrics.density
+    private val ink = LiquidPaint()
+    private val film = Path()
+    private val edge = Path()
+    private val box = RectF()
+    private val innerX = FloatArray(FILM_POINTS)
+    private val innerY = FloatArray(FILM_POINTS)
     private var running = false
     private var lastNanos = 0L
     private var opened = false
@@ -91,83 +100,127 @@ class FullScreenView(context: Context) : View(context), Choreographer.FrameCallb
     override fun onDraw(canvas: Canvas) {
         if (!opened) return
         val t = fx.time
-        drawFrame(canvas, t)
+        drawFilm(canvas, t)
         if (fx.flowing) drawFlow(canvas)
         highlight?.let { if (fx.phase == FullScreenFx.Phase.ACTIVE) drawHighlight(canvas, it, t) }
+        // Essaim de gouttelettes (ouverture, rétraction), étirées vers leur destination.
         for (g in fx.grains) {
-            paint.color = Palette.withAlpha(if (g.orange) Palette.ORANGE else Palette.NEON_GREEN, 0.85)
-            val x = snap(g.x)
-            val y = snap(g.y)
-            canvas.drawRect(x, y, x + cell * 0.9f, y + cell * 0.9f, paint)
+            ink.drop(
+                canvas, g.x.toFloat(), g.y.toFloat(), (g.tx - g.x) * 6, (g.ty - g.y) * 6, unit * 60.0,
+                unit * 0.5f, if (g.orange) Palette.ORANGE else Palette.NEON_GREEN, 0.9,
+            )
         }
         if (fx.flash > 0) drawFlash(canvas)
     }
 
-    /** Cadre de pixels sur les quatre bords, teinté et pulsant selon l'état (#40, #43, #48, #49). */
-    private fun drawFrame(canvas: Canvas, t: Double) {
+    /**
+     * Film liquide le long des quatre bords (#40, #43, #48, #49) : son bord intérieur ondule
+     * (plus ample à l'écoute, presque immobile en lecture), teinté selon l'état, avec des gouttes
+     * lumineuses de la teinte secondaire qui le parcourent.
+     */
+    private fun drawFilm(canvas: Canvas, t: Double) {
         val base = fx.intensity
         if (base < 0.02) return
         val speed = if (fx.reading) 1.2 else 5.0
         val pulse = 0.65 + 0.35 * sin(t * speed)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val n = ((2 * (w + h)) / cell).toInt()
-        for (i in 0 until n) {
-            val (x, y) = FullScreenFx.perimeter(w.toDouble() - cell, h.toDouble() - cell, i.toDouble() / n)
-            paint.color = Palette.withAlpha(tintColor(i, t), base * pulse)
-            canvas.drawRect(snap(x), snap(y), snap(x) + cell * 0.9f, snap(y) + cell * 0.9f, paint)
+        val w = width.toDouble()
+        val h = height.toDouble()
+        val (main, second) = tints()
+        val calm = if (fx.reading) 0.3 else 1.0
+        for (k in 0 until FILM_POINTS) {
+            val u = k.toDouble() / FILM_POINTS
+            val (px, py) = FullScreenFx.perimeter(w, h, u)
+            val thick = unit * (1.1 + 0.9 * base + 0.6 * calm * sin(u * 2 * PI * 14 + t * 2.2) + 0.3 * calm * sin(u * 2 * PI * 5 - t * 1.3))
+            val (nx, ny) = inward(u, w, h)
+            innerX[k] = (px + nx * thick).toFloat()
+            innerY[k] = (py + ny * thick).toFloat()
         }
-    }
-
-    private fun tintColor(i: Int, t: Double): Int {
-        val beat = (i / 4 + (t * 6).toInt()) % 3 == 0
-        return when (fx.tint) {
-            FullScreenFx.Tint.GREEN -> Palette.NEON_GREEN
-            FullScreenFx.Tint.GREEN_ORANGE -> if (beat) Palette.ORANGE else Palette.NEON_GREEN
-            FullScreenFx.Tint.ORANGE_LIME -> if (beat) Palette.LIME else Palette.ORANGE
-            FullScreenFx.Tint.VIOLET -> if (beat) Palette.LIME else Palette.VIOLET_DEEP
-            FullScreenFx.Tint.RED -> Palette.ALERT
+        // Film : entre le bord de l'écran et la courbe intérieure lissée.
+        edge.rewind()
+        val n = FILM_POINTS
+        edge.moveTo((innerX[n - 1] + innerX[0]) / 2, (innerY[n - 1] + innerY[0]) / 2)
+        for (k in 0 until n) {
+            val j = if (k + 1 < n) k + 1 else 0
+            edge.quadTo(innerX[k], innerY[k], (innerX[k] + innerX[j]) / 2, (innerY[k] + innerY[j]) / 2)
         }
-    }
-
-    /** Champ de réflexion : six traits lumineux qui circulent le long des marges (#41). */
-    private fun drawFlow(canvas: Canvas) {
-        val w = width.toDouble() - cell * 3
-        val h = height.toDouble() - cell * 3
-        for (d in 0 until 6) {
-            for (k in 0 until 10) {
-                val u = fx.flow + d / 6.0 + k * 0.002
-                val (x, y) = FullScreenFx.perimeter(w, h, u)
-                paint.color = Palette.withAlpha(if (d % 2 == 0) Palette.NEON_GREEN else Palette.ORANGE, 0.9 * (1 - k / 10.0))
-                canvas.drawRect(snap(x + cell * 1.5), snap(y + cell * 1.5), snap(x + cell * 1.5) + cell * 0.9f, snap(y + cell * 1.5) + cell * 0.9f, paint)
+        edge.close()
+        film.rewind()
+        film.fillType = Path.FillType.EVEN_ODD
+        film.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
+        film.addPath(edge)
+        ink.fill.color = Palette.withAlpha(main, 0.35 * base * pulse)
+        canvas.drawPath(film, ink.fill)
+        ink.glowPath(canvas, edge, main, unit * 0.4f, base * pulse)
+        // Gouttes de la teinte secondaire qui glissent le long du film.
+        if (second != main) {
+            for (k in 0 until 8) {
+                val u = (t * 0.05 + k / 8.0) % 1.0
+                val i = (u * n).toInt().coerceIn(0, n - 1)
+                ink.drop(canvas, innerX[i], innerY[i], 0.0, 0.0, 1.0, unit * 0.7f, second, base * pulse)
             }
         }
     }
 
-    /** Mise en avant d'un bloc de code / résultat : cadre vert néon qui pulse doucement (#44). */
-    private fun drawHighlight(canvas: Canvas, r: RectF, t: Double) {
-        paint.color = Palette.withAlpha(Palette.NEON_GREEN, 0.35 + 0.35 * sin(t * 3))
-        var x = r.left - cell
-        while (x <= r.right + cell) {
-            canvas.drawRect(snap(x.toDouble()), snap(r.top - cell * 1.5), snap(x.toDouble()) + cell * 0.9f, snap(r.top - cell * 1.5) + cell * 0.9f, paint)
-            canvas.drawRect(snap(x.toDouble()), snap(r.bottom + cell * 0.5), snap(x.toDouble()) + cell * 0.9f, snap(r.bottom + cell * 0.5) + cell * 0.9f, paint)
-            x += cell * 2
+    /** Teinte principale et secondaire du film selon l'état et le ton (#43). */
+    private fun tints(): Pair<Int, Int> = when (fx.tint) {
+        FullScreenFx.Tint.GREEN -> Palette.NEON_GREEN to Palette.NEON_GREEN
+        FullScreenFx.Tint.GREEN_ORANGE -> Palette.NEON_GREEN to Palette.ORANGE
+        FullScreenFx.Tint.ORANGE_LIME -> Palette.ORANGE to Palette.LIME
+        FullScreenFx.Tint.VIOLET -> Palette.VIOLET_DEEP to Palette.LIME
+        FullScreenFx.Tint.RED -> Palette.ALERT to Palette.ALERT
+    }
+
+    /** Direction vers l'intérieur de l'écran au point u du périmètre (sens horaire depuis le haut-gauche). */
+    private fun inward(u: Double, w: Double, h: Double): Pair<Double, Double> {
+        val d = (u % 1.0) * 2 * (w + h)
+        return when {
+            d < w -> 0.0 to 1.0
+            d < w + h -> -1.0 to 0.0
+            d < 2 * w + h -> 0.0 to -1.0
+            else -> 1.0 to 0.0
         }
     }
 
-    /** Dernier reflet vert à l'endroit où le plein écran s'est replié (#46, #47). */
+    /** Champ de réflexion : six comètes liquides qui circulent le long des marges (#41). */
+    private fun drawFlow(canvas: Canvas) {
+        val m = unit * 2.5
+        val w = width.toDouble() - 2 * m
+        val h = height.toDouble() - 2 * m
+        for (d in 0 until 6) {
+            val color = if (d % 2 == 0) Palette.NEON_GREEN else Palette.ORANGE
+            for (k in 9 downTo 0) {
+                val u = fx.flow + d / 6.0 - k * 0.003
+                val (x, y) = FullScreenFx.perimeter(w, h, ((u % 1.0) + 1.0) % 1.0)
+                ink.fill.color = Palette.withAlpha(color, 0.9 * (1 - k / 10.0))
+                canvas.drawCircle((x + m).toFloat(), (y + m).toFloat(), unit * 0.7f * (1 - k / 12f), ink.fill)
+            }
+        }
+    }
+
+    /** Mise en avant d'un bloc de code / résultat : cadre liquide vert néon qui pulse doucement (#44). */
+    private fun drawHighlight(canvas: Canvas, r: RectF, t: Double) {
+        box.set(r.left - unit, r.top - unit * 1.2f, r.right + unit, r.bottom + unit * 0.8f)
+        edge.rewind()
+        edge.addRoundRect(box, unit * 2, unit * 2, Path.Direction.CW)
+        ink.glowPath(canvas, edge, Palette.NEON_GREEN, unit * 0.45f, 0.35 + 0.35 * sin(t * 3))
+    }
+
+    /** Dernier reflet vert à l'endroit où le plein écran s'est replié : goutte qui s'étale et s'éteint (#46, #47). */
     private fun drawFlash(canvas: Canvas) {
         val a = fx.flash / FullScreenFx.FLASH_S
-        paint.color = Palette.withAlpha(Palette.NEON_GREEN, a)
-        val r = (3 + (1 - a) * 4).toInt()
-        for (dx in -r..r) for (dy in -r..r) {
-            if (dx * dx + dy * dy > r * r) continue
-            val x = snap(fx.flashX + dx * cell)
-            val y = snap(fx.flashY + dy * cell)
-            canvas.drawRect(x, y, x + cell * 0.9f, y + cell * 0.9f, paint)
-        }
+        val r = unit * (3 + (1 - a) * 4).toFloat()
+        val x = fx.flashX.toFloat()
+        val y = fx.flashY.toFloat()
+        ink.fill.color = Palette.withAlpha(Palette.NEON_GREEN, 0.15 * a)
+        canvas.drawCircle(x, y, r * 1.6f, ink.fill)
+        ink.fill.color = Palette.withAlpha(Palette.NEON_GREEN, 0.35 * a)
+        canvas.drawCircle(x, y, r, ink.fill)
+        ink.fill.color = Palette.withAlpha(Palette.LIME, 0.9 * a)
+        canvas.drawCircle(x, y, r * 0.35f, ink.fill)
+        ink.glowRing(canvas, x, y, r, Palette.NEON_GREEN, unit * 0.3f, 0.6 * a)
     }
 
-    private fun snap(v: Double) = (floor(v / cell) * cell).toFloat()
-    private fun snap(v: Float) = snap(v.toDouble())
+    private companion object {
+        const val FILM_POINTS = 160
+    }
 }

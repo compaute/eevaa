@@ -1,6 +1,8 @@
 package fr.doubledammit.bulle
 
 import fr.doubledammit.bulle.core.Palette
+import fr.doubledammit.bulle.core.Zone
+import fr.doubledammit.bulle.fluid.Agglutination
 import fr.doubledammit.bulle.fluid.DockSliver
 import fr.doubledammit.bulle.fluid.EyeGeometry
 import fr.doubledammit.bulle.fluid.EyeLook
@@ -17,7 +19,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
 
-/** Rendu liquide pur : silhouette continue, yeux vectoriels, goutte de bord. */
+/** Rendu liquide pur : silhouette continue, yeux vectoriels, goutte de bord, liseré d'agglutination. */
 class RenduLiquideTest {
     /** Somme de métaballes r² / d² (même forme que le champ de la masse). */
     private class Balls(vararg val balls: Triple<Double, Double, Double>) : ScalarField {
@@ -172,6 +174,26 @@ class RenduLiquideTest {
         s.alarm()
         assertEquals(LiquidTone.ALERT, DockSliver.tone(false, s))
         assertEquals(LiquidTone.ALERT, DockSliver.tone(true, EdgeLife(Random(4))))
+    }
+
+    @Test
+    fun lisereLiquideAccrocheALaZone() {
+        val a = Agglutination(Random(1))
+        a.reset(1080.0, 2400.0)
+        a.sinkX = 900.0
+        a.sinkY = 2000.0
+        repeat(30) { a.step(1.0 / 60) }
+        assertEquals(0.0, a.cling, 1e-9)
+        a.focus(Zone(100.0, 300.0, 700.0, 500.0))
+        repeat(12) { a.step(1.0 / 60) }
+        assertTrue("se forme pendant la convergence", a.cling in 0.1..0.5)
+        repeat(60) { a.step(1.0 / 60) }
+        assertEquals("plein pendant la lecture", 1.0, a.cling, 1e-9)
+        repeat(110) { a.step(1.0 / 60) }
+        assertTrue("se défait au redéploiement", a.cling < 0.9)
+        val (x, y) = Agglutination.perimeter(Zone(0.0, 0.0, 100.0, 50.0), 0.5)
+        assertEquals(100.0, x, 1e-9)
+        assertEquals(50.0, y, 1e-9)
     }
 
     @Test

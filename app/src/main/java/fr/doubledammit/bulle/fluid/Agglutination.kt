@@ -12,12 +12,12 @@ import fr.doubledammit.bulle.core.Zone
 
 /**
  * Agglutination liquide pendant l'analyse de l'écran (calcul pur, testable) :
- *  1. ABSORB  : pendant la capture/analyse, des pixels naissent sur les bords
- *               et le balayage, puis coulent vers le tas (point « puits ») ;
- *  2. GATHER  : la zone d'intérêt est connue → les pixels convergent et
+ *  1. ABSORB  : pendant la capture/analyse, des gouttelettes naissent sur les bords
+ *               et le balayage, puis coulent vers la masse (point « puits ») ;
+ *  2. GATHER  : la zone d'intérêt est connue → les gouttelettes convergent et
  *               s'étirent sur son contour, les coins viennent l'encadrer ;
- *  3. HOLD    : ils restent agglutinés en ondulant le temps de la lecture ;
- *  4. RELEASE : ils se redéploient vers le tas et s'estompent → DONE.
+ *  3. HOLD    : elles restent agglutinées en ondulant le temps de la lecture ;
+ *  4. RELEASE : elles se redéploient vers la masse et s'estompent → DONE.
  * Sans zone connue, la convergence se fait en anneau autour du puits.
  */
 class Agglutination(private val rng: Random = Random.Default) {
@@ -43,7 +43,7 @@ class Agglutination(private val rng: Random = Random.Default) {
     var screenW = 1080.0
     var screenH = 2400.0
 
-    /** Point où le tas se trouve (les pixels y sont aspirés puis y retournent). */
+    /** Point où se trouve la masse (les gouttelettes y sont aspirées puis y retournent). */
     var sinkX = 540.0
     var sinkY = 1200.0
 
@@ -54,7 +54,7 @@ class Agglutination(private val rng: Random = Random.Default) {
     var target: Zone? = null
         private set
 
-    /** Taille d'une cellule de pixel (px), pour les seuils. */
+    /** Taille de référence d'une gouttelette (px), pour les seuils et les distances. */
     var cell = 12.0
 
     fun reset(w: Double, h: Double) {
@@ -69,7 +69,7 @@ class Agglutination(private val rng: Random = Random.Default) {
         time = 0.0
     }
 
-    /** Zone d'intérêt connue (null : repli autour du tas). */
+    /** Zone d'intérêt connue (null : repli autour de la masse). */
     fun focus(zone: Zone?) {
         if (phase == Phase.RELEASE || phase == Phase.DONE) return
         val z = zone ?: Zone(sinkX - cell * 7, sinkY - cell * 7, sinkX + cell * 7, sinkY + cell * 7)
@@ -77,7 +77,7 @@ class Agglutination(private val rng: Random = Random.Default) {
         frameFrom = frame
         phase = Phase.GATHER
         phaseTime = 0.0
-        // Renfort : une giclée de pixels sort du tas vers la cible.
+        // Renfort : une giclée de gouttelettes sort de la masse vers la cible.
         repeat(70) { grains += Grain(sinkX + rng.nextDouble(-1.0, 1.0) * cell * 3, sinkY + rng.nextDouble(-1.0, 1.0) * cell * 3, tone()) }
         val n = grains.size
         grains.forEachIndexed { i, g -> g.slot = i.toDouble() / n }
@@ -86,7 +86,19 @@ class Agglutination(private val rng: Random = Random.Default) {
     /** Avancement de l'onde d'échec 0..1 (0 hors échec). */
     val failProgress get() = if (phase == Phase.FAIL) (phaseTime / FAIL_S).coerceIn(0.0, 1.0) else 0.0
 
-    /** Échec (capture, recherche, appel d'API) : bref contour rouge, les pixels se dispersent et s'éteignent. */
+    /**
+     * Prise du liseré liquide autour de la cible 0..1 : il se forme pendant la convergence,
+     * reste plein pendant la lecture, puis se défait au redéploiement.
+     */
+    val cling: Double
+        get() = when (phase) {
+            Phase.GATHER -> (phaseTime / GATHER_S).coerceIn(0.0, 1.0)
+            Phase.HOLD -> 1.0
+            Phase.RELEASE -> if (target != null) (1 - phaseTime / RELEASE_S).coerceIn(0.0, 1.0) else 0.0
+            else -> 0.0
+        }
+
+    /** Échec (capture, recherche, appel d'API) : bref contour rouge, les gouttelettes se dispersent et s'éteignent. */
     fun fail() {
         if (phase == Phase.DONE) return
         phase = Phase.FAIL
@@ -103,7 +115,7 @@ class Agglutination(private val rng: Random = Random.Default) {
         return u * hypot(screenW, screenH) * 0.6 to (1 - u)
     }
 
-    /** Fin de l'analyse sans cible : les pixels se redéploient vers le tas. */
+    /** Fin de l'analyse sans cible : les gouttelettes se redéploient vers la masse. */
     fun release() {
         if (phase == Phase.DONE) return
         phase = Phase.RELEASE
@@ -164,7 +176,7 @@ class Agglutination(private val rng: Random = Random.Default) {
                 else -> fadeIn
             }
             val dSink = hypot(g.x - sinkX, g.y - sinkY)
-            // Absorbé par le tas : il disparaît (puis d'autres naissent pendant le scan).
+            // Absorbée par la masse : elle disparaît (puis d'autres naissent pendant le scan).
             if ((phase == Phase.ABSORB || phase == Phase.RELEASE) && dSink < cell * 2.5) it.remove()
         }
     }
@@ -176,7 +188,7 @@ class Agglutination(private val rng: Random = Random.Default) {
                 g.ty = sinkY
             }
             Phase.FAIL -> {
-                // Les pixels s'écartent du tas, comme repoussés, puis s'éteignent.
+                // Les gouttelettes s'écartent de la masse, comme repoussées, puis s'éteignent.
                 val dx = g.x - sinkX
                 val dy = g.y - sinkY
                 val d = hypot(dx, dy).coerceAtLeast(1.0)
@@ -185,7 +197,7 @@ class Agglutination(private val rng: Random = Random.Default) {
             }
             Phase.GATHER, Phase.HOLD -> {
                 val z = target ?: return
-                // Contour de la zone (70 %) et quelques pixels à l'intérieur (30 %).
+                // Contour de la zone (70 %) et quelques gouttelettes à l'intérieur (30 %).
                 val wave = sin(time * 3 + g.slot * 40) * cell * 0.5
                 if (g.slot < 0.7) {
                     val (px, py) = perimeter(z, g.slot / 0.7)
@@ -200,17 +212,6 @@ class Agglutination(private val rng: Random = Random.Default) {
         }
     }
 
-    private fun perimeter(z: Zone, u: Double): Pair<Double, Double> {
-        val p = 2 * (z.width + z.height)
-        var d = (u % 1.0) * p
-        if (d < z.width) return z.left + d to z.top
-        d -= z.width
-        if (d < z.height) return z.right to z.top + d
-        d -= z.height
-        if (d < z.width) return z.right - d to z.bottom
-        d -= z.width
-        return z.left to z.bottom - d
-    }
 
     private fun spawnOnEdge() {
         val side = rng.nextInt(4)
@@ -222,7 +223,7 @@ class Agglutination(private val rng: Random = Random.Default) {
             else -> 0.0 to u * screenH
         }
         val g = Grain(x, y, tone())
-        // Départ légèrement tangent : la coulée s'enroule vers le tas.
+        // Départ légèrement tangent : la coulée s'enroule vers la masse.
         val a = rng.nextDouble() * 2 * PI
         g.vx = cos(a) * cell * 4
         g.vy = sin(a) * cell * 4
@@ -243,6 +244,19 @@ class Agglutination(private val rng: Random = Random.Default) {
     private fun lerp(a: Double, b: Double, t: Double) = a + (b - a) * t
 
     companion object {
+        /** Point du contour de [z] (sens horaire depuis le coin haut-gauche), u dans 0..1. */
+        fun perimeter(z: Zone, u: Double): Pair<Double, Double> {
+            val p = 2 * (z.width + z.height)
+            var d = (((u % 1.0) + 1.0) % 1.0) * p
+            if (d < z.width) return z.left + d to z.top
+            d -= z.width
+            if (d < z.height) return z.right to z.top + d
+            d -= z.height
+            if (d < z.width) return z.right - d to z.bottom
+            d -= z.width
+            return z.left to z.bottom - d
+        }
+
         const val TONE_GREEN = 0
         const val TONE_LIME = 1
         const val TONE_VIOLET = 2

@@ -2,43 +2,65 @@ package fr.doubledammit.bulle.fluid
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
+import android.graphics.Shader
 import android.view.Choreographer
 import android.view.View
 import fr.doubledammit.bulle.core.Palette
 import fr.doubledammit.bulle.core.Zone
-import kotlin.math.abs
-import kotlin.math.floor
+import kotlin.math.PI
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Effet de capture / analyse :
- *  - bordures de pixels aux 4 coins et balayage vert néon pendant l'analyse ;
- *  - pixels liquides aspirés depuis les bords vers le tas ;
- *  - agglutination sur la zone d'intérêt (coins qui l'encadrent), puis
- *    redéploiement vers le tas et disparition (voir [Agglutination]).
+ * Effet de capture / analyse, tout en liquide :
+ *  - coins lumineux aux angles arrondis et balayage vert néon ondulant pendant l'analyse ;
+ *  - gouttelettes aspirées depuis les bords vers la masse, étirées en larmes ;
+ *  - agglutination sur la zone d'intérêt : les coins viennent l'encadrer et un liseré liquide
+ *    ondulant s'y accroche, puis redéploiement vers la masse et disparition (voir [Agglutination]) ;
+ *  - onde radar et contour d'alerte lisses.
  */
 class ScanCornersView(context: Context) : View(context), Choreographer.FrameCallback {
-    private val paint = Paint().apply { isAntiAlias = false }
     private val density = resources.displayMetrics.density
-    private val cell = 5 * density
+
+    /** Taille de référence d'une gouttelette (px). */
+    private val unit = 5 * density
+    private val ink = LiquidPaint()
+    private val path = Path()
+    private val box = RectF()
     private var lastNanos = 0L
     private var running = false
-    private val flow = Agglutination().also { it.cell = (cell * 2.4).toDouble() }
+    private val flow = Agglutination().also { it.cell = (unit * 2.4).toDouble() }
     private var sized = false
     private var onDone: (() -> Unit)? = null
     private var sinkSet = false
 
-    /** Position du tas (px de cette vue) : là où les pixels sont aspirés. */
+    /** Traînée du balayage : dégradé vertical (transparent → vert néon) placé à chaque image. */
+    private val trailShader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x00FFFFFF, 0xFFFFFFFF.toInt()), null, Shader.TileMode.CLAMP)
+    private val trailPaint = Paint().apply {
+        style = Paint.Style.FILL
+        shader = trailShader
+        colorFilter = PorterDuffColorFilter(Palette.NEON_GREEN, PorterDuff.Mode.SRC_IN)
+    }
+    private val trailMatrix = Matrix()
+    private val clingX = FloatArray(CLING_POINTS)
+    private val clingY = FloatArray(CLING_POINTS)
+
+    /** Position de la masse (px de cette vue) : là où les gouttelettes sont aspirées. */
     fun setSink(x: Float, y: Float) {
         flow.sinkX = x.toDouble()
         flow.sinkY = y.toDouble()
         sinkSet = true
     }
 
-    /** Zone d'intérêt (px de cette vue) ou null (repli autour du tas) ; `done` à la fin du redéploiement. */
+    /** Zone d'intérêt (px de cette vue) ou null (repli autour de la masse) ; `done` à la fin du redéploiement. */
     fun focus(zone: RectF?, done: () -> Unit) {
         onDone = done
         flow.focus(zone?.let { Zone(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) })
@@ -50,7 +72,7 @@ class ScanCornersView(context: Context) : View(context), Choreographer.FrameCall
         flow.fail()
     }
 
-    /** Fin sans zone : redéploiement vers le tas puis `done`. */
+    /** Fin sans zone : redéploiement vers la masse puis `done`. */
     fun release(done: () -> Unit) {
         onDone = done
         flow.release()
@@ -61,7 +83,7 @@ class ScanCornersView(context: Context) : View(context), Choreographer.FrameCall
         if (!sized && w > 0 && h > 0) {
             sized = true
             flow.reset(w.toDouble(), h.toDouble())
-            // Position du tas inconnue : le centre de l'écran.
+            // Position de la masse inconnue : le centre de l'écran.
             if (!sinkSet) {
                 flow.sinkX = w / 2.0
                 flow.sinkY = h / 2.0
@@ -107,65 +129,116 @@ class ScanCornersView(context: Context) : View(context), Choreographer.FrameCall
         }
         val failing = phase == Agglutination.Phase.FAIL
         val f = flow.frame
-        val r = RectF(f.left.toFloat(), f.top.toFloat(), f.right.toFloat(), f.bottom.toFloat())
 
-        // Coins : déploiement pendant 0,4 s, puis pulsation.
+        // Liseré liquide accroché à la zone d'intérêt pendant la lecture (#39).
+        flow.target?.let { z -> if (flow.cling > 0.01) drawCling(canvas, z, flow.cling, time) }
+
+        // Coins : déploiement pendant 0,4 s, puis pulsation ; en échec, ils virent au rouge et s'estompent.
         val grow = (time / 0.4).coerceIn(0.0, 1.0)
-        val arm = (12 * grow).toInt().coerceAtLeast(1).coerceAtMost(((r.width() / cell) / 3).toInt().coerceAtLeast(2))
-        // En échec, les coins virent au rouge et s'estompent avec l'onde.
+        val arm = min(unit * 12 * grow.toFloat(), (f.width / 3).toFloat()).coerceAtLeast(unit)
         val pulse = (0.65 + 0.35 * sin(time * 6)) * fade * (1 - flow.failProgress)
-        cornerColor = if (failing) Palette.ALERT else 0
+        val color = if (failing) Palette.ALERT else Palette.NEON_GREEN
         if (fade > 0) {
-            corner(canvas, r.left, r.top, 1f, 1f, arm, pulse)
-            corner(canvas, r.right - cell, r.top, -1f, 1f, arm, pulse)
-            corner(canvas, r.left, r.bottom - cell, 1f, -1f, arm, pulse)
-            corner(canvas, r.right - cell, r.bottom - cell, -1f, -1f, arm, pulse)
+            val inset = unit * 0.8f
+            corner(canvas, (f.left + inset).toFloat(), (f.top + inset).toFloat(), 1f, 1f, arm, pulse, color)
+            corner(canvas, (f.right - inset).toFloat(), (f.top + inset).toFloat(), -1f, 1f, arm, pulse, color)
+            corner(canvas, (f.left + inset).toFloat(), (f.bottom - inset).toFloat(), 1f, -1f, arm, pulse, color)
+            corner(canvas, (f.right - inset).toFloat(), (f.bottom - inset).toFloat(), -1f, -1f, arm, pulse, color)
         }
 
-        // Onde d'alerte : contour rouge complet qui s'estompe.
-        if (failing) drawFailContour(canvas)
+        // Onde d'alerte : contour rouge arrondi autour de l'écran, qui s'estompe (#48).
+        if (failing) {
+            box.set(unit * 0.8f, unit * 0.8f, width - unit * 0.8f, height - unit * 0.8f)
+            path.rewind()
+            path.addRoundRect(box, unit * 5, unit * 5, Path.Direction.CW)
+            ink.glowPath(canvas, path, Palette.ALERT, unit * 0.8f, 0.9 * (1 - flow.failProgress))
+        }
 
-        // Onde radar : anneau de pixels qui part du tas pendant l'analyse (lecture / recherche visuelle).
-        flow.radar()?.let { (radius, strength) -> drawRadar(canvas, radius, strength) }
-
-        // Balayage vertical avec traînée, seulement pendant l'analyse de tout l'écran.
-        if (grow >= 1 && phase == Agglutination.Phase.ABSORB) {
-            val period = 1.6
-            val p = (time % period) / period
-            val y = r.top + (r.height() - cell) * p.toFloat()
-            for (trail in 0 until 6) {
-                val ty = y - trail * cell * 1.4f
-                if (ty < r.top) break
-                paint.color = Palette.withAlpha(Palette.NEON_GREEN, 0.7 * (1 - trail / 6.0))
-                var x = r.left
-                var col = 0
-                while (x < r.right - cell) {
-                    if (trail == 0 || (col + trail) % 2 == 0) canvas.drawRect(x, ty, x + cell * 0.9f, ty + cell * 0.9f, paint)
-                    x += cell
-                    col++
-                }
+        // Onde radar : anneau lumineux qui part de la masse pendant l'analyse (#45).
+        flow.radar()?.let { (radius, strength) ->
+            if (radius > unit * 2) {
+                ink.glowRing(canvas, flow.sinkX.toFloat(), flow.sinkY.toFloat(), radius.toFloat(), Palette.NEON_GREEN, unit * 0.5f, 0.45 * strength)
             }
         }
 
-        // Pixels liquides, alignés sur la grille, étirés dans le sens de leur vitesse.
+        // Balayage vertical liquide avec traînée, seulement pendant l'analyse de tout l'écran (#38).
+        if (grow >= 1 && phase == Agglutination.Phase.ABSORB) drawSweep(canvas, f, time)
+
+        // Gouttelettes : lueur, cœur coloré, reflet ; étirées en larmes quand elles filent.
         for (g in flow.grains) {
             if (g.alpha <= 0.01) continue
-            paint.color = Palette.withAlpha(toneColor(g.tone), g.alpha)
-            val gx = snap(g.x)
-            val gy = snap(g.y)
-            canvas.drawRect(gx, gy, gx + cell * 0.9f, gy + cell * 0.9f, paint)
-            val speed = hypot(g.vx, g.vy)
-            if (speed > cell * 25) {
-                // Traînée : un pixel en arrière, plus pâle (étirement liquide).
-                paint.color = Palette.withAlpha(toneColor(g.tone), g.alpha * 0.45)
-                val bx = snap(g.x - g.vx / speed * cell * 1.2)
-                val by = snap(g.y - g.vy / speed * cell * 1.2)
-                if (abs(bx - gx) + abs(by - gy) > 0.5f) canvas.drawRect(bx, by, bx + cell * 0.9f, by + cell * 0.9f, paint)
-            }
+            ink.drop(canvas, g.x.toFloat(), g.y.toFloat(), g.vx, g.vy, unit * 60.0, unit * 0.55f, toneColor(g.tone), g.alpha)
         }
     }
 
-    private fun snap(v: Double) = (floor(v / cell) * cell).toFloat()
+    /** Coin en L aux angles arrondis, goutte citron au coude et gouttelettes au bout des bras. */
+    private fun corner(canvas: Canvas, x0: Float, y0: Float, dx: Float, dy: Float, arm: Float, pulse: Double, color: Int) {
+        val r = min(arm * 0.35f, unit * 3)
+        path.rewind()
+        path.moveTo(x0 + dx * arm, y0)
+        path.lineTo(x0 + dx * r, y0)
+        path.quadTo(x0, y0, x0, y0 + dy * r)
+        path.lineTo(x0, y0 + dy * arm)
+        ink.glowPath(canvas, path, color, unit * 0.7f, pulse)
+        val joint = if (color == Palette.ALERT) Palette.ALERT else Palette.LIME
+        ink.fill.color = Palette.withAlpha(joint, pulse)
+        canvas.drawCircle(x0 + dx * r * 0.3f, y0 + dy * r * 0.3f, unit * 0.6f, ink.fill)
+        ink.fill.color = Palette.withAlpha(color, pulse)
+        canvas.drawCircle(x0 + dx * arm, y0, unit * 0.5f, ink.fill)
+        canvas.drawCircle(x0, y0 + dy * arm, unit * 0.5f, ink.fill)
+    }
+
+    /** Ligne de balayage : surface liquide ondulante et traînée en dégradé au-dessus. */
+    private fun drawSweep(canvas: Canvas, f: Zone, time: Double) {
+        val p = (time % SWEEP_S) / SWEEP_S
+        val y = (f.top + f.height * p).toFloat()
+        val trail = unit * 9
+        val top = maxOf(f.top.toFloat(), y - trail)
+        if (y > top) {
+            trailMatrix.setScale(1f, trail)
+            trailMatrix.postTranslate(0f, y - trail)
+            trailShader.setLocalMatrix(trailMatrix)
+            trailPaint.alpha = 70
+            canvas.drawRect(f.left.toFloat(), top, f.right.toFloat(), y, trailPaint)
+        }
+        path.rewind()
+        val n = 48
+        for (k in 0..n) {
+            val x = (f.left + f.width * k / n).toFloat()
+            val yy = y + (sin(k * 0.7 + time * 9) * unit * 0.35).toFloat()
+            if (k == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
+        }
+        ink.glowPath(canvas, path, Palette.NEON_GREEN, unit * 0.45f, 0.85)
+    }
+
+    /** Liseré liquide ondulant autour de la zone ciblée : les gouttelettes s'y fondent. */
+    private fun drawCling(canvas: Canvas, z: Zone, amount: Double, time: Double) {
+        val cx = z.centerX
+        val cy = z.centerY
+        val hw = (z.width / 2).coerceAtLeast(1.0)
+        val hh = (z.height / 2).coerceAtLeast(1.0)
+        for (k in 0 until CLING_POINTS) {
+            val u = k.toDouble() / CLING_POINTS
+            val (px, py) = Agglutination.perimeter(z, u)
+            // Normale approchée (depuis le centre, ramenée aux proportions de la zone).
+            val nx = (px - cx) / hw
+            val ny = (py - cy) / hh
+            val len = hypot(nx, ny).coerceAtLeast(1e-6)
+            val wob = (sin(u * 2 * PI * 9 + time * 3) * 0.6 + sin(u * 2 * PI * 4 - time * 1.7) * 0.4) * unit * 0.6 * amount + unit * 0.9
+            clingX[k] = (px + nx / len * wob).toFloat()
+            clingY[k] = (py + ny / len * wob).toFloat()
+        }
+        // Boucle lissée : courbes quadratiques passant par les milieux (angles arrondis).
+        val n = CLING_POINTS
+        path.rewind()
+        path.moveTo((clingX[n - 1] + clingX[0]) / 2, (clingY[n - 1] + clingY[0]) / 2)
+        for (k in 0 until n) {
+            val j = if (k + 1 < n) k + 1 else 0
+            path.quadTo(clingX[k], clingY[k], (clingX[k] + clingX[j]) / 2, (clingY[k] + clingY[j]) / 2)
+        }
+        path.close()
+        ink.glowPath(canvas, path, Palette.NEON_GREEN, unit * 0.5f, 0.8 * amount)
+    }
 
     private fun toneColor(tone: Int) = when (tone) {
         Agglutination.TONE_LIME -> Palette.LIME
@@ -174,54 +247,8 @@ class ScanCornersView(context: Context) : View(context), Choreographer.FrameCall
         else -> Palette.NEON_GREEN
     }
 
-    /** Couleur imposée aux coins (0 = vert habituel). */
-    private var cornerColor = 0
-
-    private fun drawFailContour(canvas: Canvas) {
-        val alpha = 0.9 * (1 - flow.failProgress)
-        paint.color = Palette.withAlpha(Palette.ALERT, alpha)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        var x = 0f
-        while (x < w) {
-            canvas.drawRect(x, 0f, x + cell * 0.9f, cell * 0.9f, paint)
-            canvas.drawRect(x, h - cell, x + cell * 0.9f, h - cell * 0.1f, paint)
-            x += cell
-        }
-        var y = 0f
-        while (y < h) {
-            canvas.drawRect(0f, y, cell * 0.9f, y + cell * 0.9f, paint)
-            canvas.drawRect(w - cell, y, w - cell * 0.1f, y + cell * 0.9f, paint)
-            y += cell
-        }
-    }
-
-    private fun drawRadar(canvas: Canvas, radius: Double, strength: Double) {
-        if (radius < cell * 2) return
-        val steps = (2 * Math.PI * radius / (cell * 1.6)).toInt().coerceIn(12, 400)
-        paint.color = Palette.withAlpha(Palette.NEON_GREEN, 0.45 * strength)
-        for (i in 0 until steps) {
-            val a = i * 2 * Math.PI / steps
-            val x = snap(flow.sinkX + kotlin.math.cos(a) * radius)
-            val y = snap(flow.sinkY + kotlin.math.sin(a) * radius)
-            canvas.drawRect(x, y, x + cell * 0.9f, y + cell * 0.9f, paint)
-        }
-    }
-
-    private fun corner(canvas: Canvas, x0: Float, y0: Float, dx: Float, dy: Float, arm: Int, pulse: Double) {
-        for (k in 0 until arm) {
-            val a = 1 - k / (arm + 2.0)
-            val base = if (cornerColor != 0) cornerColor else if (k == 0) Palette.LIME else Palette.NEON_GREEN
-            paint.color = Palette.withAlpha(base, pulse * a)
-            // Branche horizontale et branche verticale, sur deux pixels d'épaisseur.
-            for (w in 0..1) {
-                val hx = x0 + dx * k * cell
-                val hy = y0 + dy * w * cell
-                canvas.drawRect(hx, hy, hx + cell * 0.9f, hy + cell * 0.9f, paint)
-                val vx = x0 + dx * w * cell
-                val vy = y0 + dy * k * cell
-                canvas.drawRect(vx, vy, vx + cell * 0.9f, vy + cell * 0.9f, paint)
-            }
-        }
+    private companion object {
+        const val SWEEP_S = 1.6
+        const val CLING_POINTS = 96
     }
 }

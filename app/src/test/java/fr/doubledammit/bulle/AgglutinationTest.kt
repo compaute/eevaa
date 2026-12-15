@@ -27,11 +27,11 @@ class AgglutinationTest {
     }
 
     @Test
-    fun pixelsAspiresVersLeTasPendantLeScan() {
+    fun gouttelettesAspireesVersLaMassePendantLeScan() {
         val a = fresh()
         run(a, 1.5)
         assertTrue(a.grains.size > 20)
-        // Les pixels se rapprochent du tas : vitesse moyenne orientée vers lui.
+        // Les gouttelettes se rapprochent de la masse : vitesse moyenne orientée vers elle.
         val toward = a.grains.count { (it.vx * (a.sinkX - it.x) + it.vy * (a.sinkY - it.y)) > 0 }
         assertTrue(toward > a.grains.size * 0.7)
     }
@@ -50,7 +50,7 @@ class AgglutinationTest {
         val near = a.grains.count {
             it.x in zone.left - 80..zone.right + 80 && it.y in zone.top - 80..zone.bottom + 80
         }
-        assertTrue("pixels agglutinés sur la cible ($near/${a.grains.size})", near > a.grains.size * 0.8)
+        assertTrue("gouttelettes agglutinées sur la cible ($near/${a.grains.size})", near > a.grains.size * 0.8)
         run(a, Agglutination.HOLD_S + Agglutination.RELEASE_S + 0.2)
         assertEquals(Agglutination.Phase.DONE, a.phase)
         assertTrue(a.grains.isEmpty())

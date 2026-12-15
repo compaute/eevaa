@@ -10,9 +10,9 @@ import kotlin.random.Random
 
 /**
  * Mode plein écran (calcul pur, testable) :
- *  - #36 ouverture en essaim : les pixels partent de la bulle et vont encadrer l'écran ;
+ *  - #36 ouverture en essaim : des gouttelettes partent de la bulle et vont encadrer l'écran ;
  *  - #40 cadre d'écoute : les bords pulsent vert / orange avec la voix ;
- *  - #41 champ de réflexion : un flux de pixels circule le long des marges ;
+ *  - #41 champ de réflexion : des comètes liquides circulent le long des marges ;
  *  - #43 ambiance selon le ton (enthousiaste, taquin, sérieux, perplexe, alerte) ;
  *  - #44 mise en avant d'un bloc de code (rectangle qui pulse) ;
  *  - #46 / #47 rétraction vers un coin ou vers le bord, avec un dernier reflet vert ;
@@ -154,7 +154,7 @@ class FullScreenFx(private val rng: Random = Random.Default) {
         }
     }
 
-    /** Pixels encore loin du cadre (ouverture) ou du point de rétraction (fermeture), en moyenne (px). */
+    /** Distance moyenne (px) des gouttelettes au cadre (ouverture) ou au point de rétraction (fermeture). */
     fun meanDistanceToTargets(): Double = if (grains.isEmpty()) 0.0 else grains.sumOf { hypot(it.x - it.tx, it.y - it.ty) } / grains.size
 
     companion object {
