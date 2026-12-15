@@ -27,8 +27,8 @@ data class AppSettings(
     /** Voix naturelle par IA (Gemini TTS) ; sinon, ou sans clé Gemini, voix Android. */
     val naturalVoice: Boolean = true,
     val geminiVoice: String = DEFAULT_GEMINI_VOICE,
-    /** Moteur de voix naturelle préféré : "MISTRAL" (Voxtral) ou "GEMINI". */
-    val voiceEngine: String = "MISTRAL",
+    /** Moteur de voix préféré : "LOCAL" (gratuit, hors ligne), "MISTRAL" (Voxtral) ou "GEMINI". */
+    val voiceEngine: String = "LOCAL",
     /** Voix Mistral : "fr_marie" (Marie avec émotions) ou un identifiant de voix (voice_592…). */
     val mistralVoice: String = "fr_marie",
     val personality: Personality = Personality.DEFAULT,
@@ -48,10 +48,28 @@ data class AppSettings(
     val discreet: Boolean = false,
     /** Affiche les numéros des animations actives sous la bulle (vérification sur l'appareil). */
     val showAnimationIds: Boolean = false,
+    /** Écoute hors ligne (Vosk) dès que son modèle est installé : micro ouvert en continu, sans bip. */
+    val offlineListening: Boolean = true,
+    /** Sensibilité du mot « Bulle » en écoute hors ligne : 0 basse, 1 normale, 2 haute. */
+    val wakeSensitivity: Int = 1,
+    /** Reconnaissance de la question : "OFFLINE" (Vosk, sans bip) ou "GOOGLE" (Android, en ligne). */
+    val questionEngine: String = QUESTION_OFFLINE,
+    /** Avec une clé Mistral : la question captée hors ligne est retranscrite plus précisément par Mistral. */
+    val preciseTranscription: Boolean = true,
+    /** Voix hors ligne (Supertonic) : numéro de voix (0-4 féminines, 5-9 masculines) et vitesse en %. */
+    val localVoice: Int = DEFAULT_LOCAL_VOICE,
+    val localVoiceSpeed: Int = 100,
+    /** Ville pour la météo quand on ne la précise pas (la dernière demandée est retenue). */
+    val weatherCity: String = "",
 ) {
     val liveliness get() = Liveliness(intensity, teasingEyes, discreet)
 
     companion object {
+        const val QUESTION_OFFLINE = "OFFLINE"
+        const val QUESTION_GOOGLE = "GOOGLE"
+
+        /** Voix hors ligne par défaut : féminine, la plus aiguë des cinq (F4). */
+        const val DEFAULT_LOCAL_VOICE = 3
         const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
@@ -107,6 +125,11 @@ class SettingsStore(context: Context) {
         if (!prefs.getBoolean("migration_tts_on", false)) {
             prefs.edit().putBoolean("ttsEnabled", true).putBoolean("migration_tts_on", true).apply()
         }
+        // Voix gratuite hors ligne par défaut, y compris pour les réglages déjà enregistrés (une seule fois) :
+        // Mistral / Gemini restent au choix dans les paramètres.
+        if (!prefs.getBoolean("migration_voix_locale_v1", false)) {
+            prefs.edit().putString("voiceEngine", "LOCAL").putBoolean("migration_voix_locale_v1", true).apply()
+        }
         val d = AppSettings()
         fun str(k: String, def: String) = prefs.getString(k, null)?.takeIf { it.isNotBlank() } ?: def
         return AppSettings(
@@ -140,6 +163,13 @@ class SettingsStore(context: Context) {
             teasingEyes = prefs.getBoolean("teasingEyes", d.teasingEyes),
             discreet = prefs.getBoolean("discreet", d.discreet),
             showAnimationIds = prefs.getBoolean("showAnimationIds", d.showAnimationIds),
+            offlineListening = prefs.getBoolean("offlineListening", d.offlineListening),
+            wakeSensitivity = prefs.getInt("wakeSensitivity", d.wakeSensitivity).coerceIn(0, 2),
+            questionEngine = str("questionEngine", d.questionEngine),
+            preciseTranscription = prefs.getBoolean("preciseTranscription", d.preciseTranscription),
+            localVoice = prefs.getInt("localVoice", d.localVoice).coerceIn(0, 9),
+            localVoiceSpeed = prefs.getInt("localVoiceSpeed", d.localVoiceSpeed).coerceIn(70, 140),
+            weatherCity = prefs.getString("weatherCity", "").orEmpty(),
         )
     }
 
@@ -174,6 +204,13 @@ class SettingsStore(context: Context) {
             .putBoolean("teasingEyes", s.teasingEyes)
             .putBoolean("discreet", s.discreet)
             .putBoolean("showAnimationIds", s.showAnimationIds)
+            .putBoolean("offlineListening", s.offlineListening)
+            .putInt("wakeSensitivity", s.wakeSensitivity)
+            .putString("questionEngine", s.questionEngine)
+            .putBoolean("preciseTranscription", s.preciseTranscription)
+            .putInt("localVoice", s.localVoice)
+            .putInt("localVoiceSpeed", s.localVoiceSpeed)
+            .putString("weatherCity", s.weatherCity)
             .apply()
     }
 

@@ -3,6 +3,14 @@ package fr.doubledammit.bulle.ui
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import fr.doubledammit.bulle.audio.ModelDownloads
+import fr.doubledammit.bulle.audio.ModelStore
+import fr.doubledammit.bulle.audio.OfflineListener
+import fr.doubledammit.bulle.audio.OfflineModel
+import fr.doubledammit.bulle.audio.OfflineModels
 import fr.doubledammit.bulle.system.ScreenshotService
 import android.provider.Settings
 import android.net.Uri
@@ -39,10 +47,72 @@ import fr.doubledammit.bulle.system.Updater
 class SettingsActivity : Activity() {
     private lateinit var store: SettingsStore
     private lateinit var speaker: Speaker
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Lignes d'état des modèles hors ligne (texte + bouton de téléchargement). */
+    private val modelRows = ArrayList<Triple<OfflineModel, TextView, TextView>>()
+    private lateinit var earsDiag: TextView
+
+    /** État des téléchargements et de l'écoute rafraîchi tant que l'écran est visible. */
+    private val ticker = object : Runnable {
+        override fun run() {
+            refreshOffline()
+            handler.postDelayed(this, 700)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         speaker.shutdown()
         super.onDestroy()
+    }
+
+    private fun refreshOffline() {
+        for ((m, status, button) in modelRows) {
+            val installed = ModelStore.isInstalled(this, m)
+            val state = ModelDownloads.state(m)
+            status.text = when {
+                installed -> "${m.label} : installée ✓"
+                state is ModelDownloads.State.Running -> "${m.label} : ${state.step} ${state.percent} %"
+                state is ModelDownloads.State.Failed -> "${m.label} : échec — ${state.message}"
+                else -> "${m.label} : pas encore installée (${m.sizeMb} Mo à télécharger une fois)"
+            }
+            status.setTextColor(
+                when {
+                    installed -> Palette.NEON_GREEN
+                    state is ModelDownloads.State.Failed -> Palette.ALERT
+                    else -> Palette.TEXT
+                },
+            )
+            button.visibility = if (installed || state is ModelDownloads.State.Running) View.GONE else View.VISIBLE
+            button.text = if (state is ModelDownloads.State.Failed) "Réessayer" else "Télécharger (${m.sizeMb} Mo)"
+        }
+        val heard = OfflineListener.lastHeard
+        val ago = (System.currentTimeMillis() - OfflineListener.lastHeardAt) / 1000
+        earsDiag.text = buildString {
+            append("Dernière phrase comprise hors ligne : ")
+            append(if (heard.isBlank()) "aucune pour l'instant" else "« $heard » (il y a ${formatAgo(ago)})")
+            if (OfflineListener.lastWakeConfidence > 0) {
+                append("\nConfiance du dernier « Bulle » : ${(OfflineListener.lastWakeConfidence * 100).toInt()} %")
+            }
+            OfflineListener.lastError?.let { append("\nDernier problème d'écoute : ").append(it) }
+        }
+    }
+
+    private fun formatAgo(seconds: Long) = when {
+        seconds < 60 -> "$seconds s"
+        seconds < 3600 -> "${seconds / 60} min"
+        else -> "${seconds / 3600} h"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,9 +184,69 @@ class SettingsActivity : Activity() {
         val wake = switch("Dire « Bulle » pour l'activer (micro en écoute quand la bulle est affichée)", s.wakeWordEnabled)
         val tts = switch("Lecture vocale des réponses (sans fenêtre de texte quand tu parles)", s.ttsEnabled)
         val follow = switch("Rester à l'écoute après sa réponse pour continuer la discussion (dis « merci » ou ne dis rien pour finir)", s.followUpListening)
-        val muteBeep = switch("Couper le bip du micro au début et à la fin de l'écoute (sourdine très brève)", s.muteMicBeep)
+        val muteBeep = switch("Couper le bip du micro de la reconnaissance d'Android (sourdine très brève)", s.muteMicBeep)
         val locale = field("Langue (ex. fr-FR)", s.speechLocale)
         listOf(mic, wake, tts, follow, muteBeep, locale).forEach { col.addView(it) }
+
+        col.addView(Ui.title(this, "Écoute et voix hors ligne (gratuites)"))
+        col.addView(
+            Ui.text(
+                this,
+                "Deux modèles libres, téléchargés une seule fois (automatiquement en Wi-Fi) puis utilisés sans " +
+                    "Internet ni compte : l'écoute garde le micro ouvert en continu, sans couper ni biper ; la voix " +
+                    "neuronale parle avec une voix naturelle.",
+                13f, Palette.TEXT_DIM,
+            ),
+        )
+        for (m in OfflineModels.ALL) {
+            val status = Ui.text(this, "", 14f)
+            lateinit var button: TextView
+            button = Ui.button(this, "Télécharger (${m.sizeMb} Mo)") {
+                ModelDownloads.start(this, m)
+                refreshOffline()
+            }
+            col.addView(status)
+            col.addView(button)
+            modelRows += Triple(m, status, button)
+        }
+        val offline = switch("Écoute hors ligne dès que son modèle est installé (sinon : reconnaissance d'Android)", s.offlineListening)
+        col.addView(offline)
+        col.addView(Ui.text(this, "Sensibilité au mot « Bulle »", 13f, Palette.TEXT_DIM))
+        val sensitivities = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val sensitivityButtons = listOf("Basse (moins de faux réveils)", "Normale", "Haute").mapIndexed { i, label ->
+            RadioButton(this).apply {
+                text = label
+                setTextColor(Palette.TEXT)
+                id = 401 + i
+                sensitivities.addView(this)
+            }
+        }
+        sensitivities.check(sensitivityButtons[s.wakeSensitivity.coerceIn(0, 2)].id)
+        col.addView(sensitivities)
+        col.addView(Ui.text(this, "Reconnaissance de la question", 13f, Palette.TEXT_DIM))
+        val questionEngines = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
+        val questionOffline = RadioButton(this).apply {
+            text = "Hors ligne (sans bip ni coupure du micro)"
+            setTextColor(Palette.TEXT)
+            id = 411
+            questionEngines.addView(this)
+        }
+        val questionGoogle = RadioButton(this).apply {
+            text = "Google (en ligne, très précise, avec le bip d'Android)"
+            setTextColor(Palette.TEXT)
+            id = 412
+            questionEngines.addView(this)
+        }
+        questionEngines.check(if (s.questionEngine == AppSettings.QUESTION_GOOGLE) questionGoogle.id else questionOffline.id)
+        col.addView(questionEngines)
+        val precise = switch(
+            "Avec une clé Mistral : retranscrire précisément les questions captées hors ligne (une seconde de plus, " +
+                "seulement pour les questions posées à l'IA)",
+            s.preciseTranscription,
+        )
+        col.addView(precise)
+        earsDiag = Ui.text(this, "", 13f, Palette.TEXT_DIM)
+        col.addView(earsDiag)
 
         col.addView(Ui.title(this, "Personnalité"))
         val personalities = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
@@ -396,6 +526,17 @@ class SettingsActivity : Activity() {
                     discreet = discreet.isChecked,
                     showAnimationIds = showIds.isChecked,
                     androidVoiceFallback = androidFallback.isChecked,
+                    offlineListening = offline.isChecked,
+                    wakeSensitivity = (sensitivities.checkedRadioButtonId - 401).coerceIn(0, 2),
+                    questionEngine = if (questionEngines.checkedRadioButtonId == questionGoogle.id) {
+                        AppSettings.QUESTION_GOOGLE
+                    } else {
+                        AppSettings.QUESTION_OFFLINE
+                    },
+                    preciseTranscription = precise.isChecked,
+                    localVoice = s.localVoice,
+                    localVoiceSpeed = s.localVoiceSpeed,
+                    weatherCity = s.weatherCity,
                 ),
             )
             store.saveKeys(

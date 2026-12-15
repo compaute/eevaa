@@ -34,6 +34,14 @@ import fr.doubledammit.bulle.BuildConfig
 import android.os.Build
 import fr.doubledammit.bulle.core.Intensity
 import fr.doubledammit.bulle.core.Liveliness
+import fr.doubledammit.bulle.audio.MistralStt
+import fr.doubledammit.bulle.audio.ModelDownloads
+import fr.doubledammit.bulle.audio.ModelStore
+import fr.doubledammit.bulle.audio.OfflineListener
+import fr.doubledammit.bulle.audio.OfflineModels
+import fr.doubledammit.bulle.audio.Pcm
+import fr.doubledammit.bulle.audio.VoiceGate
+import android.os.SystemClock
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -93,8 +101,28 @@ class AssistantSession(context: Context, private val ui: Ui) {
         fun onOpenUrl(url: String)
     }
 
+    private val app = context.applicationContext
     private val store = SettingsStore(context)
     private val voice = VoiceInput(context)
+
+    /** Écoute continue hors ligne (Vosk) : un seul flux micro, sans relances ni bips. */
+    private val ears = OfflineListener(context)
+
+    /** Mode demandé à l'écoute hors ligne (thread principal). */
+    private var earsMode = OfflineListener.Mode.PAUSED
+
+    /** La question attendue par l'écoute hors ligne suit une réponse (relance de conversation). */
+    private var earsFollowUp = false
+
+    /** Écoute hors ligne en échec (micro, modèle) : reconnaissance d'Android jusqu'au prochain essai. */
+    private var earsBrokenUntil = 0L
+
+    /** Dernière erreur de l'écoute hors ligne (diagnostic des paramètres). */
+    var earsError: String? = null
+        private set
+
+    /** Transcription Mistral refusée (clé, droits) : plus d'essai pendant un moment. */
+    private var sttRefusedUntil = 0L
     private val speaker = Speaker(context)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -123,7 +151,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         private set
     var busy = false
         private set
-    val isListening get() = voice.isListening && !wakeListening
+    val isListening get() = (voice.isListening && !wakeListening) || earsMode == OfflineListener.Mode.QUESTION
 
     /** Ton de la réponse en cours de lecture : base des expressions phrase par phrase. */
     private var replyTone = Expression.NEUTRAL
@@ -143,6 +171,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
         speaker.onNaturalFailed = {
             if (reply == null) lastReply?.let { setReply(it) }
         }
+        // Modèles hors ligne manquants : téléchargés seuls en Wi-Fi (écoute puis voix).
+        ModelDownloads.autoStart(context)
         speaker.onDone = {
             when {
                 busy || voice.isListening -> Unit
@@ -173,6 +203,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     private fun say(text: String, expression: Expression = Expression.NEUTRAL) {
         replyTone = expression
+        // Elle parle : l'écoute hors ligne ignore le son (sa propre voix) sans couper le micro.
+        earsPause()
         // Le son coupé pour le bip du micro est rendu avant qu'elle parle.
         voice.silencer.unmuteNow()
         speaker.speak(text, settings.speechLocale, settings.voiceName, voiceStyle(settings.personality, expression), expression)
@@ -199,12 +231,18 @@ class AssistantSession(context: Context, private val ui: Ui) {
     /** L'hôte (bulle flottante ou appli au premier plan) autorise l'écoute du mot « Bulle ». */
     fun setWakeWordActive(active: Boolean) {
         wakeEnabledByHost = active
-        if (active) startWakeWord() else stopWakeWord()
+        if (active) {
+            startWakeWord()
+        } else {
+            stopWakeWord()
+            earsOff()
+        }
     }
 
     /** Diagnostic voix (paramètres) : sourdine en cours, dernière erreur de la voix IA. */
     val voiceDiagnostic
-        get() = "Sourdine du bip en cours : ${if (voice.silencer.isMuting) "oui" else "non"}\n" +
+        get() = "Écoute : ${earsStatus()}\n" +
+            "Sourdine du bip en cours : ${if (voice.silencer.isMuting) "oui" else "non"}\n" +
             "Voix IA : ${speaker.natural?.engine?.name ?: "désactivée (pas de clé Mistral / Gemini ou réglage)"}\n" +
             "Dernière erreur voix IA : ${speaker.lastNaturalError ?: "aucune"}"
 
@@ -219,14 +257,26 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     private fun stopWakeWord() {
         main.removeCallbacks(restartWake)
-        if (wakeListening) voice.stop()
+        if (wakeListening && voice.isListening) voice.stop()
         wakeListening = false
+        if (earsMode == OfflineListener.Mode.WAKE) earsPause()
     }
 
     private fun startWakeWord() {
         reload()
-        if (!wakeEnabledByHost || !settings.wakeWordEnabled || !settings.micEnabled) return
+        if (!wakeEnabledByHost || !settings.wakeWordEnabled || !settings.micEnabled) {
+            // Plus d'écoute passive : le micro est vraiment rendu.
+            earsOff()
+            return
+        }
         if (busy || reply != null || voice.isListening || speaker.isSpeaking) return
+        if (offlineEars()) {
+            wakeListening = true
+            earsOn(OfflineListener.Mode.WAKE)
+            return
+        }
+        // Reconnaissance d'Android pour la veille : l'écoute hors ligne doit d'abord rendre le micro.
+        earsOff()
         wakeListening = true
         wakeHeard = false
         voice.start(settings.speechLocale, object : VoiceInput.Listener {
@@ -266,6 +316,137 @@ class AssistantSession(context: Context, private val ui: Ui) {
         })
     }
 
+    // ------------------------------------------------ Écoute hors ligne (Vosk)
+
+    /** Écoute hors ligne utilisable : réglage actif, modèle installé, pas d'échec récent. */
+    private fun offlineEars(): Boolean =
+        settings.offlineListening && SystemClock.elapsedRealtime() >= earsBrokenUntil &&
+            ModelStore.isInstalled(app, OfflineModels.LISTEN)
+
+    /** La question elle-même est captée hors ligne (sinon : reconnaissance d'Android, en ligne). */
+    private fun offlineQuestions(): Boolean = offlineEars() && settings.questionEngine != AppSettings.QUESTION_GOOGLE
+
+    private fun earsOn(mode: OfflineListener.Mode, timeoutMs: Long = OfflineListener.QUESTION_TIMEOUT_MS) {
+        earsMode = mode
+        ears.minConfidence = WakeWord.minConfidence(settings.wakeSensitivity)
+        ears.start(ModelStore.dir(app, OfflineModels.LISTEN), earsListener, mode, timeoutMs)
+    }
+
+    /** Le micro reste ouvert mais le son est ignoré (elle parle, elle réfléchit). */
+    private fun earsPause() {
+        if (earsMode == OfflineListener.Mode.PAUSED) return
+        earsMode = OfflineListener.Mode.PAUSED
+        ears.listen(OfflineListener.Mode.PAUSED)
+    }
+
+    /** Micro rendu (appli en arrière-plan, reconnaissance d'Android, écoute désactivée). */
+    private fun earsOff() {
+        earsMode = OfflineListener.Mode.PAUSED
+        ears.stop()
+    }
+
+    private fun earsStatus(): String = when {
+        !settings.offlineListening -> "reconnaissance d'Android (écoute hors ligne désactivée)"
+        !ModelStore.isInstalled(app, OfflineModels.LISTEN) -> "reconnaissance d'Android (modèle hors ligne pas encore installé)"
+        SystemClock.elapsedRealtime() < earsBrokenUntil -> "reconnaissance d'Android (écoute hors ligne en échec : ${earsError.orEmpty()})"
+        ears.isRunning -> "hors ligne, micro ouvert en continu ✓"
+        else -> "hors ligne (en attente)"
+    }
+
+    private val earsListener = object : OfflineListener.Listener {
+        override fun onLevel(level: Double) {
+            if (earsMode == OfflineListener.Mode.QUESTION) ui.onAudioLevel(level) else ui.onAmbientLevel(level)
+        }
+
+        override fun onWake(command: String, audio: ShortArray) {
+            wakeListening = false
+            followUp = false
+            speaker.stop()
+            // Réaction immédiate (et grande bulle sur l'écran verrouillé), même si l'ordre suit dans la phrase.
+            ui.onMode(BubbleMode.LISTENING, heavy = false, error = false)
+            if (command.isNotBlank()) {
+                earsMode = OfflineListener.Mode.PAUSED
+                heard(command, audio)
+                return
+            }
+            setReply(null)
+            ui.onTranscript("")
+            if (settings.questionEngine == AppSettings.QUESTION_GOOGLE) {
+                listenWithAndroid()
+                return
+            }
+            // L'écoute de la question a déjà commencé côté micro : rien n'est perdu.
+            earsMode = OfflineListener.Mode.QUESTION
+            earsFollowUp = false
+        }
+
+        override fun onPartial(text: String) = ui.onTranscript(text)
+
+        override fun onUtterance(text: String, audio: ShortArray) {
+            earsMode = OfflineListener.Mode.PAUSED
+            if (earsFollowUp && FollowUp.isEnding(text)) {
+                earsFollowUp = false
+                ui.onExpression(Expression.HAPPY)
+                ui.onMode(BubbleMode.SPEAKING, heavy = false, error = false)
+                say("Avec plaisir !", Expression.HAPPY)
+                return
+            }
+            earsFollowUp = false
+            heard(text, audio)
+        }
+
+        override fun onQuestionTimeout() {
+            earsMode = OfflineListener.Mode.WAKE
+            wakeListening = true
+            if (!earsFollowUp) ui.onIgnored()
+            earsFollowUp = false
+            ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            // Veille seulement si elle est voulue (sinon le micro est rendu).
+            scheduleWake(300)
+        }
+
+        override fun onFailure(message: String) {
+            earsError = message
+            earsBrokenUntil = SystemClock.elapsedRealtime() + EARS_RETRY_MS
+            earsMode = OfflineListener.Mode.PAUSED
+            wakeListening = false
+            if (!busy && !speaker.isSpeaking) ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            // Repli : reconnaissance d'Android en attendant.
+            scheduleWake(1500)
+        }
+    }
+
+    /**
+     * Phrase entendue hors ligne. Un ordre du téléphone part tout de suite ; une vraie question peut
+     * d'abord être retranscrite plus précisément par Mistral (si une clé est enregistrée).
+     */
+    private fun heard(text: String, audio: ShortArray) {
+        if (CommandParser.parse(text) !is Command.Ask || !canRefine(audio)) {
+            submit(text, fromVoice = true)
+            return
+        }
+        val key = keys.mistral
+        val id = ++requestId
+        busy = true
+        ui.onTranscript(text)
+        ui.onMode(BubbleMode.THINKING, heavy = false, error = false)
+        worker.execute {
+            val better = runCatching { MistralStt(key).transcribe(Pcm.wav(audio, VoiceGate.SAMPLE_RATE)) }
+            main.post {
+                if (id != requestId) return@post
+                busy = false
+                val status = (better.exceptionOrNull() as? AiException)?.status
+                if (status == 401 || status == 403) sttRefusedUntil = SystemClock.elapsedRealtime() + STT_PAUSE_MS
+                val refined = better.getOrNull()?.let { WakeWord.stripLeading(it) }?.takeIf { it.isNotBlank() }
+                submit(refined ?: text, fromVoice = true)
+            }
+        }
+    }
+
+    private fun canRefine(audio: ShortArray): Boolean =
+        settings.preciseTranscription && keys.mistral.isNotBlank() &&
+            SystemClock.elapsedRealtime() >= sttRefusedUntil && audio.size >= VoiceGate.SAMPLE_RATE / 3
+
     // ------------------------------------------------------------ Écoute
 
     /**
@@ -281,6 +462,12 @@ class AssistantSession(context: Context, private val ui: Ui) {
             return
         }
         ui.onMode(BubbleMode.LISTENING, heavy = false, error = false)
+        if (offlineQuestions()) {
+            earsFollowUp = true
+            earsOn(OfflineListener.Mode.QUESTION, OfflineListener.FOLLOW_UP_TIMEOUT_MS)
+            return
+        }
+        earsOff()
         voice.start(settings.speechLocale, object : VoiceInput.Listener {
             override fun onLevel(level: Double) = ui.onAudioLevel(level)
             override fun onPartial(text: String) = ui.onTranscript(text)
@@ -315,6 +502,12 @@ class AssistantSession(context: Context, private val ui: Ui) {
             scheduleWake()
             return
         }
+        if (earsMode == OfflineListener.Mode.QUESTION) {
+            earsPause()
+            ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
+            scheduleWake()
+            return
+        }
         if (voice.isListening && !wakeListening) {
             voice.stop()
             ui.onMode(BubbleMode.IDLE, heavy = false, error = false)
@@ -334,6 +527,17 @@ class AssistantSession(context: Context, private val ui: Ui) {
         }
         setReply(null)
         ui.onMode(BubbleMode.LISTENING, heavy = false, error = false)
+        if (offlineQuestions()) {
+            earsFollowUp = false
+            earsOn(OfflineListener.Mode.QUESTION)
+            return
+        }
+        listenWithAndroid()
+    }
+
+    /** Question captée par la reconnaissance d'Android (en ligne) : l'écoute hors ligne rend le micro. */
+    private fun listenWithAndroid() {
+        earsOff()
         voice.start(settings.speechLocale, object : VoiceInput.Listener {
             override fun onLevel(level: Double) = ui.onAudioLevel(level)
             override fun onPartial(text: String) = ui.onTranscript(text)
@@ -475,6 +679,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
     ) {
         stopWakeWord()
         if (voice.isListening) voice.stop()
+        earsPause()
         speaker.stop()
         reload()
         val decision = AiRouter.decide(question, settings, keys, forceClaude, hasImage = image != null)
@@ -587,6 +792,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
         busy = false
         followUp = false
         if (voice.isListening) voice.stop()
+        earsPause()
         speaker.stop()
         ui.onScan(false)
         setReply(null)
@@ -596,6 +802,7 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     fun destroy() {
         main.removeCallbacks(restartWake)
+        earsOff()
         voice.destroy()
         speaker.shutdown()
         worker.shutdownNow()
@@ -615,5 +822,11 @@ class AssistantSession(context: Context, private val ui: Ui) {
 
     private companion object {
         const val MAX_HISTORY = 20
+
+        /** Après un échec de l'écoute hors ligne : nouvel essai au bout d'une minute. */
+        const val EARS_RETRY_MS = 60_000L
+
+        /** Clé Mistral refusée pour la transcription : on n'insiste pas pendant 30 minutes. */
+        const val STT_PAUSE_MS = 30 * 60_000L
     }
 }
