@@ -66,13 +66,13 @@ class ExpressionsTest {
         assertEquals(EyeStyle.CURIOUS, EyeLook.forState(BubbleMode.IDLE, Expression.CURIOUS, 1.0, alert = false))
         // Une vraie erreur garde l'alerte, même perplexe.
         assertEquals(EyeStyle.ERROR, EyeLook.forState(BubbleMode.SPEAKING, Expression.UNSURE, 1.0, alert = true))
-        // Perplexe : sourcils inquiets (bout intérieur relevé), grands iris mouillés et bas, larme ;
-        // concentré : paupière néon à mi-hauteur, sourcils froncés vers le centre.
+        // Perplexe : flaques tombantes, lumière terne, regard bas, larme ;
+        // concentré : gelée néon à mi-hauteur, lumière vive.
         val sad = EyeLook.build(EyeStyle.SAD, 0.0, 0.0, 0.0, 1, side = -1)
         val soft = EyeLook.build(EyeStyle.SOFT, 0.0, 0.0, 0.0, 1, side = -1)
-        assertTrue(sad.brow && sad.browInner > sad.browOuter + 0.5 && sad.pupilR > soft.pupilR && sad.pupilY > 0 && sad.tear)
+        assertTrue(sad.glow < soft.glow && sad.pupilY > 0 && sad.tear && sad.upperY > soft.upperY)
         val focus = EyeLook.build(EyeStyle.FOCUS, 0.0, 0.0, 0.0, 1, side = 1)
-        assertTrue(focus.neonLid && focus.upperY > -focus.ry * 0.5 && focus.browInner < focus.browOuter - 0.3)
+        assertTrue(focus.neonLid && focus.upperY > -focus.ry * 0.5 && focus.glow > soft.glow)
     }
 
     @Test

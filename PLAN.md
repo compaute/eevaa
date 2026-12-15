@@ -240,22 +240,20 @@ change entièrement et quelques gestes liquides s'ajoutent.
   leur vitesse (gelée violette liserée de néon, ou gouttes de lumière), voilées tant qu'elles sont
   dans la masse ; ondes concentriques (`Ripple`) avec les couronnes de gouttelettes (écoute,
   enthousiasme, flash) ; orbite de gouttelettes ; germe lumineux au lancement.
-- **Visage expressif** (`fluid/EyeShape` : `EyeStyle`, `EyeLook`, `MouthShape`, `EyeGeometry`, purs, testés) :
-  yeux en amande dans une orbite sombre, blanc ombré sous la paupière, iris lumineux teinté selon
-  l'humeur (vert, orange à l'écoute / en chauffe, rouge en alerte, ambré concentrée, terne triste)
-  avec pupille et deux reflets, trait de cils avec pointe ; paupières continues (clignements, clin
-  d'œil). Sourcils citron qui changent de forme, joues qui rosissent, petite bouche qui change avec
-  l'expression et s'ouvre / se ferme quand elle parle. Chaque état a son visage (test
-  `expressionsBienDistinctes`) :
-  repos (yeux doux, petit sourire) ; écoute (grands yeux ronds, sourcils levés, bouche « o » qui
-  s'ouvre avec la voix) ; « je te regarde » (paupière posée à plat, gros iris, pupille serrée,
-  sourcils bas, contour néon qui pulse, bouche droite) ; curieuse (un œil grand ouvert sous un
-  sourcil très levé, l'autre plissé, petit « o » de côté) ; réflexion (pupilles levées, un sourcil
-  haut, bouche en vague) ; joyeuse (^^ avec étincelles, grand sourire ouvert, joues roses) ;
-  concentrée (yeux plissés au liseré néon, sourcils froncés, bouche en trait) ; perplexe / triste
-  (grands iris mouillés, paupières tombantes, sourcils inquiets, larme qui perle, moue) ; taquine
-  (un œil plissé, l'autre en biais sous un sourcil levé, moue en coin) ; erreur (> < rouges,
-  sourcils froncés, zigzag). La parole neutre garde les yeux ouverts (^^ réservé à la joie).
+- **Yeux liquides** (`fluid/EyeShape` : `EyeStyle`, `EyeLook`, `EyeGeometry`, purs, testés) : pas de
+  bouche ni de sourcils, pas de contour dessiné. Chaque œil est une flaque de liquide lumineux
+  dans la gelée : creux sombre, lueur qui déborde, fond teinté, cœur vif autour d'une pupille
+  sombre comme une bulle, lumière citron en bas, reflet mouillé courbe, ménisque clair, bord qui
+  frémit. La gelée coule par-dessus comme des paupières (bourrelet violet, liseré citron ou néon),
+  fermeture continue (clignements, clin d'œil). Lumière teintée par l'humeur (vert, orange à
+  l'écoute / en chauffe, rouge en alerte, ambrée concentrée, terne triste). Chaque état a son
+  regard (test `expressionsBienDistinctes`) : repos (flaques rondes) ; écoute (grandes flaques,
+  pupilles dilatées) ; « je te regarde » (gelée posée à plat, lumière vive qui pulse, pupille
+  serrée) ; curieuse (un œil grand, l'autre plissé) ; réflexion (pupilles levées, tourbillon de
+  lumière, un œil plus baissé) ; joyeuse (croissants liquides ^^, bulles qui montent, joues
+  orangées) ; concentrée (fentes néon) ; perplexe / triste (flaques tombantes, lumière terne,
+  larme liquide) ; taquine (un œil plissé, l'autre en biais) ; erreur (chevrons liquides > <
+  rouges). La parole neutre garde le regard de repos.
 - **Postures** : statique dans un coin (respiration contenue, plus de frémissements) ; « écrase-toi
   en haut » : nappe collée au haut de l'écran dont le bas pend en festons visqueux qui ondulent,
   crête vert néon nette, reflet vert néon parallèle au bord libre et éclat qui balaie la nappe, yeux
