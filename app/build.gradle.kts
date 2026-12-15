@@ -131,6 +131,3 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-tasks.withType<Test>().configureEach {
-    testLogging { showStandardStreams = true }
-}

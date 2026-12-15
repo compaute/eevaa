@@ -193,8 +193,9 @@ class AssistantSession(context: Context, private val ui: Ui) {
     fun reload() {
         settings = store.load()
         keys = store.loadKeys()
-        // Voix naturelle (Gemini TTS) si activée et clé Gemini présente ; sinon voix Android.
-        speaker.natural = Speaker.chooseNatural(settings, keys)
+        // Voix naturelle : hors ligne (modèle installé) par défaut, ou Mistral / Gemini ; sinon voix Android.
+        val voiceModel = ModelStore.dir(app, OfflineModels.VOICE).takeIf { ModelStore.isInstalled(app, OfflineModels.VOICE) }
+        speaker.natural = Speaker.chooseNatural(settings, keys, voiceModel)
         speaker.naturalOnly = !settings.androidVoiceFallback
         voice.silencer.enabled = settings.muteMicBeep
     }
@@ -243,8 +244,15 @@ class AssistantSession(context: Context, private val ui: Ui) {
     val voiceDiagnostic
         get() = "Écoute : ${earsStatus()}\n" +
             "Sourdine du bip en cours : ${if (voice.silencer.isMuting) "oui" else "non"}\n" +
-            "Voix IA : ${speaker.natural?.engine?.name ?: "désactivée (pas de clé Mistral / Gemini ou réglage)"}\n" +
-            "Dernière erreur voix IA : ${speaker.lastNaturalError ?: "aucune"}"
+            "Voix : ${voiceLabel(speaker.natural?.engine)}\n" +
+            "Dernière erreur de la voix naturelle : ${speaker.lastNaturalError ?: "aucune"}"
+
+    private fun voiceLabel(engine: Speaker.Engine?) = when (engine) {
+        Speaker.Engine.LOCAL -> "hors ligne (Supertonic, gratuite)"
+        Speaker.Engine.MISTRAL -> "Mistral (en ligne)"
+        Speaker.Engine.GEMINI -> "Gemini (en ligne)"
+        null -> "voix Android (voix naturelle désactivée, modèle hors ligne pas encore installé et aucune clé)"
+    }
 
     /** Rend le son de tout ce que Bulle a pu couper (bouton du diagnostic). */
     fun restoreSound() = voice.silencer.restoreAll()
@@ -700,6 +708,8 @@ class AssistantSession(context: Context, private val ui: Ui) {
         if (image != null) ui.onScan(true)
 
         val client = AiRouter.client(target, settings, keys, hasImage = image != null)
+        // La voix hors ligne se charge pendant que l'IA réfléchit.
+        if (settings.ttsEnabled) speaker.warmUp()
         val system = when {
             image != null -> {
                 val vision = Prompts.withPersona(if (fromScreen) Prompts.VISION_SCREEN else Prompts.VISION, persona)

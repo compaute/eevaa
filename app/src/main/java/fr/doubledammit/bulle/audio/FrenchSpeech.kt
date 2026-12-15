@@ -110,7 +110,7 @@ object FrenchSpeech {
         t = t.replace(Regex("https?://\\S+|www\\.\\S+"), "le lien")
         t = t.replace(Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE0F}\\x{200D}\\x{20E3}]"), "")
         // Abréviations courantes.
-        t = t.replace(Regex("\\betc\\.?"), "et cetera")
+        t = t.replace(Regex("\\betc\\.(?=\\s*$)"), "et cetera.").replace(Regex("\\betc\\b\\.?"), "et cetera")
             .replace(Regex("\\bM\\.\\s+(?=\\p{Lu})"), "monsieur ")
             .replace(Regex("\\bMmes?\\b\\.?"), "madame")
             .replace(Regex("\\bMlle\\b\\.?"), "mademoiselle")
@@ -171,6 +171,8 @@ object FrenchSpeech {
         t = t.replace(Regex("\\b1(er|re|ère)\\b")) { m -> if (m.groupValues[1] == "er") "premier" else "première" }
         t = t.replace(Regex("\\b(\\d+)(e|ème|eme|nd|nde)\\b")) { m -> ordinal(m.groupValues[1].toLong()) }
         // Fractions et barres obliques.
+        t = t.replace(Regex("\\b1/2\\b"), "un demi").replace(Regex("\\b1/4\\b"), "un quart")
+            .replace(Regex("\\b3/4\\b"), "trois quarts").replace(Regex("\\b1/3\\b"), "un tiers")
         t = t.replace(Regex("(\\d)\\s?/\\s?(\\d)")) { m -> m.groupValues[1] + " sur " + m.groupValues[2] }
         // Nombres restants (décimaux compris).
         t = t.replace(Regex("\\b\\d+(?:,\\d+|\\.\\d+)?\\b")) { m -> readNumber(m.value) }

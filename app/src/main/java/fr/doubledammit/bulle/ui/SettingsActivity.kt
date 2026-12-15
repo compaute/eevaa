@@ -28,6 +28,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import fr.doubledammit.bulle.BuildConfig
+import fr.doubledammit.bulle.audio.LocalTts
 import fr.doubledammit.bulle.audio.MistralTts
 import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.core.ApiKeys
@@ -288,24 +289,59 @@ class SettingsActivity : Activity() {
         val showIds = switch("Afficher les numéros des animations actives sous la bulle (vérification des 50 animations)", s.showAnimationIds)
         col.addView(showIds)
 
-        col.addView(Ui.title(this, "Voix naturelle (IA)"))
-        val natural = switch("Voix naturelle IA (plus humaine, intonation selon l'émotion, en ligne)", s.naturalVoice)
+        col.addView(Ui.title(this, "Voix"))
+        val natural = switch("Voix naturelle (hors ligne gratuite ou IA en ligne) ; sinon voix Android", s.naturalVoice)
         col.addView(natural)
-        // Moteur : Mistral (Voxtral, voix françaises) ou Gemini.
-        val engines = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val mistralRadio = RadioButton(this).apply { text = "Mistral (Voxtral)"; setTextColor(Palette.TEXT); id = 301; engines.addView(this) }
-        val geminiRadio = RadioButton(this).apply { text = "Gemini"; setTextColor(Palette.TEXT); id = 302; engines.addView(this) }
-        engines.check(if (s.voiceEngine == Speaker.Engine.GEMINI.name) geminiRadio.id else mistralRadio.id)
+        // Moteur : hors ligne (Supertonic, gratuit), Mistral (Voxtral, voix françaises) ou Gemini.
+        val engines = RadioGroup(this).apply { orientation = LinearLayout.VERTICAL }
+        val localRadio = RadioButton(this).apply {
+            text = "Hors ligne (gratuite, sans Internet, illimitée)"
+            setTextColor(Palette.TEXT)
+            id = 300
+            engines.addView(this)
+        }
+        val mistralRadio = RadioButton(this).apply { text = "Mistral (Voxtral, en ligne, clé Mistral)"; setTextColor(Palette.TEXT); id = 301; engines.addView(this) }
+        val geminiRadio = RadioButton(this).apply { text = "Gemini (en ligne, clé Gemini, quota gratuit réduit)"; setTextColor(Palette.TEXT); id = 302; engines.addView(this) }
+        engines.check(
+            when (s.voiceEngine) {
+                Speaker.Engine.GEMINI.name -> geminiRadio.id
+                Speaker.Engine.MISTRAL.name -> mistralRadio.id
+                else -> localRadio.id
+            },
+        )
         col.addView(engines)
+        var localVoice = s.localVoice
+        fun localVoiceText(v: Int) = "Voix hors ligne : " + LocalTts.VOICES.getOrElse(v) { "n° $v" }
+        val localVoiceLabel = Ui.text(this, localVoiceText(localVoice), 14f)
+        col.addView(localVoiceLabel)
+        var localSpeed = s.localVoiceSpeed
+        val speedLabel = Ui.text(this, "Vitesse de la voix hors ligne : $localSpeed %", 14f)
+        col.addView(speedLabel)
+        col.addView(SeekBar(this).apply {
+            max = 70
+            progress = localSpeed - 70
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    localSpeed = value + 70
+                    speedLabel.text = "Vitesse de la voix hors ligne : $localSpeed %"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        })
         val mistralKey = secretField("Clé API Mistral (console.mistral.ai)", k.mistral)
         col.addView(mistralKey)
         var mistralVoice = s.mistralVoice
         fun mistralVoiceText(v: String) = "Voix Mistral : " + (MistralTts.VOICES[v] ?: v)
         val mistralVoiceLabel = Ui.text(this, mistralVoiceText(mistralVoice), 14f)
         col.addView(mistralVoiceLabel)
-        fun chosenEngine() = if (engines.checkedRadioButtonId == geminiRadio.id) Speaker.Engine.GEMINI else Speaker.Engine.MISTRAL
+        fun chosenEngine() = when (engines.checkedRadioButtonId) {
+            geminiRadio.id -> Speaker.Engine.GEMINI
+            mistralRadio.id -> Speaker.Engine.MISTRAL
+            else -> Speaker.Engine.LOCAL
+        }
         val androidFallback = switch(
-            "Si la voix IA ne répond pas (réseau, quota) : utiliser la voix Android au lieu d'afficher le texte",
+            "Si la voix en ligne ne répond pas (réseau, quota) : utiliser la voix Android au lieu d'afficher le texte",
             s.androidVoiceFallback,
         )
         col.addView(androidFallback)
@@ -344,9 +380,22 @@ class SettingsActivity : Activity() {
         val sample = "Coucou, c'est Bulle ! Tu m'entends bien ? Dis-moi ce qui te ferait plaisir."
         fun test(androidVoice: String) {
             // Test avec ce qui est saisi à l'écran (avant même d'enregistrer).
+            val voiceModel = OfflineModels.VOICE
+            val localDir = ModelStore.dir(this, voiceModel).takeIf { ModelStore.isInstalled(this, voiceModel) }
+            if (chosenEngine() == Speaker.Engine.LOCAL && localDir == null) {
+                Toast.makeText(
+                    this,
+                    "La voix hors ligne n'est pas encore installée (voir « Écoute et voix hors ligne ») : autre voix utilisée.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
             speaker.natural = Speaker.chooseNatural(
-                s.copy(naturalVoice = natural.isChecked, voiceEngine = chosenEngine().name, geminiVoice = geminiVoice, mistralVoice = mistralVoice),
+                s.copy(
+                    naturalVoice = natural.isChecked, voiceEngine = chosenEngine().name, geminiVoice = geminiVoice,
+                    mistralVoice = mistralVoice, localVoice = localVoice, localVoiceSpeed = localSpeed,
+                ),
                 ApiKeys(gemini = geminiKey.input.text.toString().trim(), mistral = cleanApiKey(mistralKey.input.text.toString())),
+                localDir,
             )
             speaker.naturalOnly = !androidFallback.isChecked
             speaker.onDone = {
@@ -366,6 +415,19 @@ class SettingsActivity : Activity() {
         var voiceName = s.voiceName
         val voiceLabel = Ui.text(this, "Voix Android (secours) : automatique", 14f)
 
+        col.addView(Ui.row(this).apply {
+            addView(Ui.button(this@SettingsActivity, "Voix hors ligne") {
+                android.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Voix hors ligne")
+                    .setItems(LocalTts.VOICES.toTypedArray()) { _, which ->
+                        localVoice = which
+                        localVoiceLabel.text = localVoiceText(localVoice)
+                        engines.check(localRadio.id)
+                        test(voiceName)
+                    }
+                    .show()
+            })
+        })
         col.addView(Ui.row(this).apply {
             addView(Ui.button(this@SettingsActivity, "Voix Mistral") {
                 val ids = MistralTts.VOICES.keys.toList()
@@ -534,8 +596,8 @@ class SettingsActivity : Activity() {
                         AppSettings.QUESTION_OFFLINE
                     },
                     preciseTranscription = precise.isChecked,
-                    localVoice = s.localVoice,
-                    localVoiceSpeed = s.localVoiceSpeed,
+                    localVoice = localVoice,
+                    localVoiceSpeed = localSpeed,
                     weatherCity = s.weatherCity,
                 ),
             )

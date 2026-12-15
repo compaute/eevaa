@@ -39,7 +39,7 @@ object OfflineModels {
         id = "vosk-fr",
         label = "Écoute hors ligne",
         url = "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip",
-        sha256 = "",
+        sha256 = "cabf6180e177eb9b3a9a9d43a437bd5e549f3a7d09525e5d69a3fed787be12ad",
         sizeMb = 41,
         archive = Archive.ZIP,
         required = listOf("am/final.mdl", "conf/model.conf"),

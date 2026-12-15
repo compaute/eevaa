@@ -181,7 +181,10 @@ class VoiceInput(private val context: Context) {
 
 /**
  * Synthèse vocale.
- *  - Voix naturelle (par défaut, avec une clé Gemini) : Gemini TTS, guidée par un style
+ *  - Voix hors ligne (par défaut dès que son modèle est installé) : voix neuronale Supertonic sur
+ *    le téléphone, gratuite et sans réseau ; chaque phrase est générée pendant que la précédente
+ *    est lue.
+ *  - Voix IA en ligne (au choix, avec une clé) : Mistral (Voxtral) ou Gemini TTS, guidée par un style
  *    (personnalité + émotion de la réponse). La première phrase part seule pour parler vite,
  *    la suite est générée pendant la lecture. En cas d'échec : repli sur la voix Android.
  *  - Voix Android : moteur Google (voix naturelles hors ligne / réseau), meilleure voix
@@ -194,11 +197,20 @@ class Speaker(context: Context) {
     private var pending: (() -> Unit)? = null
     private var lastUtterance = ""
 
-    /** Voix naturelle : clé Gemini + nom de voix (null = voix Android). */
-    /** Moteur de voix naturelle : Gemini TTS ou Mistral (Voxtral). */
-    enum class Engine { GEMINI, MISTRAL }
+    /** Moteur de voix naturelle : hors ligne (Supertonic), Gemini TTS ou Mistral (Voxtral). */
+    enum class Engine { LOCAL, GEMINI, MISTRAL }
 
-    data class Natural(val apiKey: String, val voice: String, val engine: Engine = Engine.GEMINI)
+    /**
+     * Voix naturelle (null = voix Android). Hors ligne : `voice` = numéro de voix, `modelDir` = modèle
+     * installé, `speed` = vitesse ; en ligne : clé et nom de voix du fournisseur.
+     */
+    data class Natural(
+        val apiKey: String,
+        val voice: String,
+        val engine: Engine = Engine.GEMINI,
+        val modelDir: File? = null,
+        val speed: Float = 1f,
+    )
 
     var natural: Natural? = null
 
@@ -304,7 +316,9 @@ class Speaker(context: Context) {
     private fun speakNatural(text: String, locale: String, voiceName: String, style: String, n: Natural) {
         val gen = ++generation
         spokeSomething = false
-        val chunks = naturalChunks(text)
+        main.removeCallbacks(releaseLocal)
+        // Hors ligne : phrase par phrase (chacune est prête bien avant la fin de la précédente).
+        val chunks = if (n.engine == Engine.LOCAL) localChunks(text) else naturalChunks(text)
         naturalActive = true
         producing = true
         worker.execute {
@@ -312,6 +326,7 @@ class Speaker(context: Context) {
             val mistral = if (n.engine == Engine.MISTRAL) MistralTts(n.apiKey) else null
             val mood = expression
             val ext = if (n.engine == Engine.MISTRAL) "mp3" else "wav"
+            val localVoice = n.voice.toIntOrNull() ?: fr.doubledammit.bulle.core.AppSettings.DEFAULT_LOCAL_VOICE
             for ((i, chunk) in chunks.withIndex()) {
                 if (gen != generation) return@execute
                 // Réessais : limite de débit (429), panne passagère (5xx) ou réseau lent → même voix, pas l'ancienne.
@@ -319,11 +334,16 @@ class Speaker(context: Context) {
                 for (attempt in 0 until MAX_ATTEMPTS) {
                     if (gen != generation) return@execute
                     result = runCatching {
-                        val audio = mistral?.synthesize(chunk, n.voice, mood) ?: gemini!!.synthesize(chunk, n.voice, style)
+                        val audio = when (n.engine) {
+                            Engine.LOCAL -> LocalTts.synthesize(n.modelDir ?: error("Modèle de voix absent."), chunk, localVoice, n.speed)
+                            Engine.MISTRAL -> mistral!!.synthesize(chunk, n.voice, mood)
+                            Engine.GEMINI -> gemini!!.synthesize(chunk, n.voice, style)
+                        }
                         File(app.cacheDir, "voix_${gen}_$i.$ext").also { it.writeBytes(audio) }
                     }
                     val e = result.exceptionOrNull() ?: break
-                    if (!isRetryable(e)) break
+                    // Hors ligne, un échec n'est pas passager : pas de nouvel essai.
+                    if (n.engine == Engine.LOCAL || !isRetryable(e)) break
                     Thread.sleep(RETRY_DELAYS_MS[attempt])
                 }
                 main.post {
@@ -360,6 +380,10 @@ class Speaker(context: Context) {
         if (file == null) {
             if (producing) return
             naturalActive = false
+            if (natural?.engine == Engine.LOCAL) {
+                main.removeCallbacks(releaseLocal)
+                main.postDelayed(releaseLocal, LOCAL_IDLE_MS)
+            }
             val rest = fallbackRest
             fallbackRest = null
             when {
@@ -401,6 +425,23 @@ class Speaker(context: Context) {
             lastNaturalError = "Lecture audio impossible (${e.javaClass.simpleName})."
             playNext(gen)
         }
+    }
+
+    /** Voix hors ligne inutilisée depuis un moment : mémoire rendue (rechargée à la phrase suivante). */
+    private val releaseLocal = Runnable {
+        runCatching { worker.execute { LocalTts.releaseIfIdle(LOCAL_IDLE_MS - 1000) } }
+    }
+
+    /**
+     * Prépare la voix hors ligne pendant que l'IA réfléchit : le moteur est chargé avant la réponse,
+     * la première phrase part sans attendre.
+     */
+    fun warmUp() {
+        val n = natural ?: return
+        val dir = n.modelDir ?: return
+        if (n.engine != Engine.LOCAL) return
+        main.removeCallbacks(releaseLocal)
+        runCatching { worker.execute { runCatching { LocalTts.warm(dir) } } }
     }
 
     /** Annonce chaque phrase d'un morceau audio au moment estimé (au prorata du nombre de caractères). */
@@ -450,20 +491,64 @@ class Speaker(context: Context) {
 
     fun shutdown() {
         stop()
+        main.removeCallbacks(releaseLocal)
         worker.shutdownNow()
         tts.shutdown()
     }
 
     companion object {
         /**
-         * Moteur de voix naturelle retenu : celui choisi s'il a sa clé, sinon l'autre, sinon aucun
-         * (voix Android).
+         * Moteur de voix naturelle retenu : celui choisi s'il est disponible (modèle installé ou clé),
+         * sinon le premier disponible dans l'ordre hors ligne → Mistral → Gemini, sinon aucun (voix Android).
+         * `localDir` : dossier du modèle de voix hors ligne s'il est installé, sinon null.
          */
-        fun chooseNatural(s: fr.doubledammit.bulle.core.AppSettings, k: fr.doubledammit.bulle.core.ApiKeys): Natural? {
+        fun chooseNatural(
+            s: fr.doubledammit.bulle.core.AppSettings,
+            k: fr.doubledammit.bulle.core.ApiKeys,
+            localDir: File? = null,
+        ): Natural? {
             if (!s.naturalVoice) return null
+            val local = localDir?.let { Natural("", s.localVoice.toString(), Engine.LOCAL, it, s.localVoiceSpeed / 100f) }
             val mistral = if (k.mistral.isNotBlank()) Natural(k.mistral, s.mistralVoice, Engine.MISTRAL) else null
             val gemini = if (k.gemini.isNotBlank()) Natural(k.gemini, s.geminiVoice, Engine.GEMINI) else null
-            return if (s.voiceEngine == Engine.GEMINI.name) gemini ?: mistral else mistral ?: gemini
+            return when (s.voiceEngine) {
+                Engine.GEMINI.name -> gemini ?: mistral ?: local
+                Engine.MISTRAL.name -> mistral ?: gemini ?: local
+                else -> local ?: mistral ?: gemini
+            }
+        }
+
+        /** Après 5 minutes sans parler, la voix hors ligne rend sa mémoire. */
+        private const val LOCAL_IDLE_MS = 5 * 60_000L
+
+        /** Longueur maximale d'un morceau de la voix hors ligne (une phrase, coupée aux virgules si besoin). */
+        const val LOCAL_CHUNK = 220
+
+        /** Morceaux de la voix hors ligne : une phrase chacun, les phrases trop longues coupées aux virgules. */
+        fun localChunks(text: String, max: Int = LOCAL_CHUNK): List<String> = sentences(text).flatMap { sentence ->
+            if (sentence.length <= max) {
+                listOf(sentence)
+            } else {
+                pack(sentence.split(Regex("(?<=[,;:])\\s+")), max).flatMap { part ->
+                    if (part.length <= max) listOf(part) else pack(part.split(' '), max)
+                }
+            }
+        }
+
+        /** Regroupe des morceaux sans dépasser `max` caractères (un morceau trop long reste seul). */
+        private fun pack(parts: List<String>, max: Int): List<String> {
+            val out = ArrayList<String>()
+            val cur = StringBuilder()
+            for (p in parts.map { it.trim() }.filter { it.isNotEmpty() }) {
+                if (cur.isNotEmpty() && cur.length + 1 + p.length > max) {
+                    out += cur.toString()
+                    cur.clear()
+                }
+                if (cur.isNotEmpty()) cur.append(' ')
+                cur.append(p)
+            }
+            if (cur.isNotEmpty()) out += cur.toString()
+            return out
         }
 
         private const val MAX_ATTEMPTS = 3
