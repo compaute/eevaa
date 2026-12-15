@@ -72,4 +72,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // Sonde temporaire (retirée avant fusion) : Vosk JVM pour mesurer la détection de « Bulle ».
+    testImplementation("com.alphacephei:vosk:0.3.45")
+}
+
+tasks.withType<Test>().configureEach {
+    testLogging { showStandardStreams = true }
 }
