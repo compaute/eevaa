@@ -3,11 +3,11 @@ package fr.doubledammit.bulle.fluid
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Visuals
+import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -15,55 +15,55 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** Familles de couleur d'un pixel (résolues en couleurs par le rendu). */
-enum class PixelTone { CORE_DARK, CORE, CORE_LIGHT, ENERGY, ACCENT, HALO, VIOLET, ORANGE, ALERT }
+/** Familles de couleur des gouttelettes et des reflets (résolues en couleurs EVA-01 par le rendu). */
+enum class LiquidTone { ENERGY, ACCENT, HALO, VIOLET, ORANGE, ALERT }
 
-/** Pixel libre : détaché du tas, onde vocale, gerbe de lancement, vortex. */
-class SwarmPixel(
+/** Gouttelette libre : détachée de la masse, onde vocale, gerbe de lancement, vortex, coulure. */
+class Droplet(
     var x: Double,
     var y: Double,
     var vx: Double,
     var vy: Double,
     var life: Double,
-    val tone: PixelTone,
+    val tone: LiquidTone,
     var attraction: Double = 0.0,
     val swirl: Double = 0.0,
     val size: Double = 1.0,
-    /** Gravité vers le bas (pixels qui « coulent » quand le tas est perplexe). */
+    /** Gravité vers le bas (gouttes qui « coulent » quand la masse est perplexe). */
     val gravity: Double = 0.0,
 ) {
     val maxLife = life
     val alpha get() = (life / maxLife).coerceIn(0.0, 1.0)
 }
 
-/** Une frame : positions des pixels du fluide, regroupées par couleur. */
-class SwarmFrame(val cell: Double) {
-    private val points = PixelTone.entries.associateWith { ArrayList<Float>(256) }
-
-    fun add(tone: PixelTone, x: Double, y: Double) {
-        points.getValue(tone).apply { add(x.toFloat()); add(y.toFloat()) }
-    }
-
-    fun pointsOf(tone: PixelTone): List<Float> = points.getValue(tone)
-    fun count(tone: PixelTone) = points.getValue(tone).size / 2
+/**
+ * Onde concentrique qui s'étale à la surface (écoute, enthousiasme, flash du lancement), centrée
+ * sur la masse : même freinage que les gouttelettes qu'elle accompagne.
+ */
+class Ripple(private val start: Double, private val speed: Double, var life: Double, val tone: LiquidTone) {
+    val maxLife = life
+    var age = 0.0
+        internal set
+    val radius get() = start + speed * (1 - exp(-FluidSwarm.DRAG * age)) / FluidSwarm.DRAG
+    val alpha get() = (life / maxLife).coerceIn(0.0, 1.0)
 }
 
 /**
- * Tas de pixels liquide : métaballes rasterisées sur une grille de pixels
- * carrés, plus des pixels libres qui se détachent, gravitent et se refondent.
+ * Compagnon en fluide visqueux : un champ de métaballes (noyau, lobes inégaux, gouttes éloignées
+ * qui se détachent et se refondent) dont la surface iso-1 forme une masse liquide continue,
+ * plus des gouttelettes libres qui gravitent, déforment la surface en s'approchant (goulot,
+ * renflement) puis s'y refondent. Le rendu ([LiquidRenderer]) en tire la silhouette lissée.
  *
- * Simulation pure (sans Android), coordonnées en pixels centrées sur le tas.
+ * Simulation pure (sans Android), coordonnées en px centrées sur la masse.
  * Tous les paramètres sont lissés : les passages Lancement → Repos → Écoute →
  * Réflexion → Réponse → Écrasé se font sans coupure.
  */
 class FluidSwarm(
-    /** Rayon de repos du tas. */
+    /** Rayon de repos de la masse. */
     val radius: Double,
-    cell: Double? = null,
     intro: Boolean = true,
     private val rng: Random = Random.Default,
-) {
-    val cell: Double = cell ?: max(2.0, radius / 11)
+) : ScalarField {
 
     private class Blob(
         val anchorAngle: Double,
@@ -79,7 +79,24 @@ class FluidSwarm(
     }
 
     private val blobs = ArrayList<Blob>()
-    val pixels = ArrayList<SwarmPixel>()
+
+    // Copie compacte des métaballes (position, rayon²) pour évaluer le champ sans allocation.
+    private val bx = DoubleArray(BLOBS)
+    private val by = DoubleArray(BLOBS)
+    private val br2 = DoubleArray(BLOBS)
+
+    val droplets = ArrayList<Droplet>()
+    val ripples = ArrayList<Ripple>()
+
+    // Gouttelettes assez proches pour déformer la surface (goulot puis fusion), les plus proches d'abord.
+    private val mergeX = DoubleArray(MAX_MERGE)
+    private val mergeY = DoubleArray(MAX_MERGE)
+    private val mergeR2 = DoubleArray(MAX_MERGE)
+    private val mergeD = DoubleArray(MAX_MERGE)
+
+    /** Nombre de gouttelettes qui déforment la surface en ce moment. */
+    var mergeCount = 0
+        private set
 
     var time = 0.0
         private set
@@ -91,7 +108,9 @@ class FluidSwarm(
     private var agitation = 0.08
     private var pulseAmp = 0.03
     private var pulseFreq = 1.4
-    private var vortex = 0.0
+    /** Vortex de réflexion 0..1 (lissé) : la masse s'enroule, les filaments d'énergie accélèrent. */
+    var vortex = 0.0
+        private set
     var level = 0.0
         private set
     var heat = 0.0
@@ -102,12 +121,23 @@ class FluidSwarm(
     private var stretchY = 0.0
     private var angle = 0.0
 
-    /** 0 = tas, 1 = nappe aplatie (écrasé en haut). */
+    /** 0 = masse libre, 1 = nappe aplatie (écrasée en haut). */
     var squash = 0.0
         private set
 
-    /** Demi-largeur de la nappe quand le tas est écrasé. */
+    /** Demi-largeur et demi-hauteur de la zone de la nappe quand la masse est écrasée en haut. */
     var bandHalfWidth = radius * 4
+    var bandHalfHeight = radius
+
+    /** Phase des filaments d'énergie qui tournent dans la masse (accélèrent en réflexion). */
+    var flowPhase = 0.0
+        private set
+
+    /** Pseudopode vers une zone analysée : direction lissée (norme = intensité 0..1). */
+    var reachX = 0.0
+        private set
+    var reachY = 0.0
+        private set
 
     // ------------------------------------------------------------- Yeux
     /** Micro-vie : clignements variés, coups d'œil, respiration, frémissements. */
@@ -175,10 +205,16 @@ class FluidSwarm(
     private var lookTargetX = 0.0
     private var lookTargetY = 0.0
 
-    /** Centre des deux yeux (au milieu de la masse, ou de la nappe). */
-    /** Les yeux suivent le noyau (qui porte déjà rebond, affaissement et inclinaison, avec un léger retard liquide). */
+    /**
+     * Centre des deux yeux : ils suivent le noyau (qui porte déjà rebond, affaissement et
+     * inclinaison, avec un léger retard liquide) ; écrasée, au milieu de l'épaisseur de la nappe.
+     */
     val eyeCenterX get() = blobs[0].x * (1 - squash)
-    val eyeCenterY get() = blobs[0].y * (1 - squash)
+    val eyeCenterY get() = blobs[0].y * (1 - squash) + squash * bandHalfHeight * BAND_EYE_Y
+
+    /** Position du noyau (point d'appui des reflets et des courants internes). */
+    val coreX get() = blobs[0].x
+    val coreY get() = blobs[0].y
 
     /** Décalage global de la masse (rebond, affaissement, inclinaison). */
     private var offsetX = 0.0
@@ -193,8 +229,26 @@ class FluidSwarm(
 
     val isIntroPlaying get() = introT != null
 
-    /** Part de pixels orange sur l'enveloppe (écoute, flash de convergence). */
+    /** Part d'orange dans les reflets de la surface (écoute, flash de convergence). */
     val orangeMix get() = max(orange, flash)
+
+    /** Chaleur des reflets 0..1 : vert néon → orange (chauffe, écoute, flash, enthousiasme). */
+    val warmth get() = smooth(0.15, 0.5, max(heat, orangeMix * 0.85))
+
+    /** Danger 0..1 : orange → rouge alerte (tâche lourde, erreur). */
+    val danger get() = smooth(0.6, 0.9, heat)
+
+    /** Teinte dominante du liseré lumineux : vert néon, orange (écoute, chauffe, flash) ou rouge (alerte). */
+    val rimTone: LiquidTone
+        get() = when {
+            heat > 0.75 -> LiquidTone.ALERT
+            heat > 0.35 || orangeMix > 0.6 -> LiquidTone.ORANGE
+            else -> LiquidTone.ENERGY
+        }
+
+    /** Pas de l'échantillonnage invisible du champ : fixe au repos, plus fin pour le germe du lancement. */
+    val sampleStep: Double
+        get() = if (scale >= 0.5) radius / 9 else max(radius * max(scale, 0.05) / 4.5, 0.5)
 
     init {
         blobs += Blob(0.0, 0.0, 0.40, 0.0, 1.0, 0.0)
@@ -231,7 +285,8 @@ class FluidSwarm(
         updateBlobs(dt)
         updateOrbiters(radius * scale * (1 + life.breath))
         spawn(dt, v)
-        updatePixels(dt)
+        updateDroplets(dt)
+        selectMerging()
         updateEyes(dt, v)
     }
 
@@ -371,6 +426,11 @@ class FluidSwarm(
         orange += (p[6] - orange) * k
         heat += (v.heat - heat) * (1 - exp(-dt * 4))
         flash = max(0.0, flash - dt * 2.4)
+        flowPhase += dt * (0.9 + 1.2 * vortex)
+        // Pseudopode : la masse tend un bras liquide vers la zone analysée, puis le résorbe.
+        val kr = 1 - exp(-dt * 3)
+        reachX += (v.reachX - reachX) * kr
+        reachY += (v.reachY - reachY) * kr
         updateExpression(dt, v)
         val squashTarget = if (v.mode == BubbleMode.SQUASHED) 1.0 else 0.0
         squash += (squashTarget - squash) * (1 - exp(-dt * 4))
@@ -388,7 +448,7 @@ class FluidSwarm(
      * Effets de l'expression : rebond (enthousiaste), affaissement et lenteur
      * (perplexe), inclinaison (curieux, écoute), calme structuré (concentré).
      */
-    /** Orbite de pixels (#2) : positions (x, y) des petits pixels verts qui tournent autour du noyau. */
+    /** Orbite (#2) : positions (x, y) des gouttelettes vert néon qui tournent autour du noyau. */
     val orbiters = DoubleArray(MAX_ORBITERS * 2)
     var orbiterCount = 0
         private set
@@ -435,7 +495,7 @@ class FluidSwarm(
 
     /**
      * Cycle taquin : te regarde avec un œil plissé (1–1,6 s), puis coup d'œil vif en biais
-     * (0,7–1,1 s) accompagné d'un petit sursaut et d'un glissement de pixels vert / orange, et retour.
+     * (0,7–1,1 s) accompagné d'un petit sursaut et d'un glissement de gouttelettes vert / orange, et retour.
      */
     private fun updateTease(dt: Double) {
         val teasing = expression == Expression.TEASING
@@ -462,7 +522,7 @@ class FluidSwarm(
         }
     }
 
-    /** Petits pixels verts qui gravitent autour du noyau sans s'éloigner (#2). */
+    /** Gouttelettes vert néon qui gravitent autour du noyau sans s'éloigner (#2). */
     private fun updateOrbiters(rad: Double) {
         if (squash > 0.5 || scale < 0.7 || introT != null) {
             orbiterCount = 0
@@ -478,8 +538,8 @@ class FluidSwarm(
         }
     }
 
-    /** Impulsion carrée : pixels partant du noyau sur un carré, net et structuré. */
-    private fun squarePulse(rad: Double, tone: PixelTone) {
+    /** Impulsion structurée (#14) : gouttelettes qui partent du noyau en carré net, rythme « code ». */
+    private fun squarePulse(rad: Double, tone: LiquidTone) {
         val n = 12
         for (i in 0 until n) {
             val u = i.toDouble() / n * 4
@@ -491,7 +551,7 @@ class FluidSwarm(
                 2 -> (1 - f * 2) to 1.0
                 else -> -1.0 to (1 - f * 2)
             }
-            pixels += SwarmPixel(
+            droplets += Droplet(
                 dx * rad * 0.5 + offsetX, dy * rad * 0.5 + offsetY,
                 dx * radius * 1.4, dy * radius * 1.4,
                 life = 0.5, tone = tone,
@@ -499,17 +559,17 @@ class FluidSwarm(
         }
     }
 
-    /** Sursaut nerveux + quelques pixels qui glissent du côté du regard. */
+    /** Sursaut nerveux + quelques gouttelettes qui glissent du côté du regard. */
     private fun tease() {
         val rad = radius * scale
         jolt = rad * 0.12 * live
         repeat(6) { i ->
             val y = (rng.nextDouble() - 0.5) * rad * 0.8
-            pixels += SwarmPixel(
+            droplets += Droplet(
                 teaseDir * rad * 0.7, y,
                 teaseDir * radius * (1.2 + rng.nextDouble()), (rng.nextDouble() - 0.5) * radius * 0.3,
                 life = 0.5 + rng.nextDouble() * 0.3,
-                tone = if (i % 3 == 0) PixelTone.ORANGE else PixelTone.ENERGY,
+                tone = if (i % 3 == 0) LiquidTone.ORANGE else LiquidTone.ENERGY,
                 attraction = 2.5,
             )
         }
@@ -527,9 +587,9 @@ class FluidSwarm(
                     burstDone = true
                     burst()
                 }
-                // Les pixels de la gerbe sont rappelés de plus en plus fort.
+                // Les gouttes de la gerbe sont rappelées de plus en plus fort, et fusionnent avec le germe.
                 val pull = ((nt - 0.3) / 0.85) * 14
-                for (p in pixels) if (p.tone == PixelTone.VIOLET || p.tone == PixelTone.ENERGY) p.attraction = pull
+                for (p in droplets) if (p.tone == LiquidTone.VIOLET || p.tone == LiquidTone.ENERGY) p.attraction = pull
             }
             else -> {
                 val g = ((nt - 1.15) / 0.45).coerceIn(0.0, 1.0)
@@ -538,7 +598,7 @@ class FluidSwarm(
                 if (!flashDone && nt >= 1.45) {
                     flashDone = true
                     flash = 1.0
-                    ring(18, 55.0 * radius / 30, PixelTone.ORANGE, 0.45)
+                    ring(18, 55.0 * radius / 30, LiquidTone.ORANGE, 0.45)
                 }
             }
         }
@@ -549,10 +609,10 @@ class FluidSwarm(
         for (i in 0 until 72) {
             val a = rng.nextDouble() * PI2
             val sp = radius * (1.6 + rng.nextDouble() * 2.8)
-            pixels += SwarmPixel(
+            droplets += Droplet(
                 0.0, 0.0, cos(a) * sp, sin(a) * sp,
                 life = 1.3 + rng.nextDouble() * 0.4,
-                tone = if (i % 2 == 0) PixelTone.VIOLET else PixelTone.ENERGY,
+                tone = if (i % 2 == 0) LiquidTone.VIOLET else LiquidTone.ENERGY,
                 size = if (rng.nextDouble() < 0.3) 1.4 else 1.0,
             )
         }
@@ -565,6 +625,11 @@ class FluidSwarm(
         val rad = radius * scale * (1 + life.breath)
         val follow = 1 - exp(-dt * (6 + 10 * vortex))
         val n = blobs.size
+        // Nappe : gouttes alignées sous le haut de l'écran ; leur rayon donne l'épaisseur voulue
+        // (champ d'une rangée de gouttes ≈ π·r² / (espacement · distance)).
+        val spacing = bandHalfWidth * 2 * BAND_SPAN / (n - 1)
+        val bandR = sqrt(BAND_DEPTH * bandHalfHeight * spacing / PI)
+        val reach = hypot(reachX, reachY)
         for ((i, b) in blobs.withIndex()) {
             var tx = 0.0
             var ty = 0.0
@@ -576,19 +641,29 @@ class FluidSwarm(
                 tx = cos(a) * dist
                 ty = sin(a) * dist
             }
-            // Les gouttes de queue traînent derrière le mouvement : le tas s'étire.
+            // Les gouttes de queue traînent derrière le mouvement : la masse s'étire.
             val lag = if (i == 0) -0.25 else i.toDouble() / (n - 1)
             tx += stretchX * lag
             ty += stretchY * lag
             var r = rad * b.radius * (1 + pulseAmp * sin(time * pulseFreq + b.phase))
 
+            // Pseudopode vers la zone analysée (#19) : deux gouttes s'alignent vers elle et forment
+            // un bras liquide (goulot fin puis bout renflé) qui tâte la cible, puis se résorbe.
+            val armAt = reachDistance(i)
+            if (reach > 0.01 && armAt > 0) {
+                val w = reach.coerceAtMost(1.0)
+                val d = rad * armAt * (1 + 0.06 * sin(time * 4.2 + i))
+                tx += (reachX / reach * d - tx) * w
+                ty += (reachY / reach * d - ty) * w
+                if (i == REACH_TIP) r *= 1 + 0.5 * w
+            }
+
             if (squash > 0.001) {
-                // Nappe : gouttes alignées le long du haut, légère houle.
-                val bx = (i.toDouble() / (n - 1) * 2 - 1) * bandHalfWidth * 0.92
-                val by = sin(time * 1.7 + i * 0.9) * radius * 0.06
-                tx += (bx - tx) * squash
-                ty += (by - ty) * squash
-                val bandR = bandHalfWidth * 2 / (n - 1) * 0.62
+                // Nappe : gouttes alignées sous le haut, légère houle ; le bas pend en festons visqueux.
+                val sx = (i.toDouble() / (n - 1) * 2 - 1) * bandHalfWidth * BAND_SPAN
+                val sy = -bandHalfHeight * BAND_LINE + sin(time * 1.7 + i * 0.9) * bandHalfHeight * 0.1
+                tx += (sx - tx) * squash
+                ty += (sy - ty) * squash
                 r += (bandR - r) * squash
             }
             // Perplexe : la masse s'affaisse (plus large, plus basse).
@@ -597,52 +672,98 @@ class FluidSwarm(
             b.x += (tx - b.x) * follow
             b.y += (ty - b.y) * follow
             b.r = r
+            bx[i] = b.x
+            by[i] = b.y
+            br2[i] = r * r
         }
     }
 
-    /** Valeur du champ de métaballes en (x, y) ; le fluide est là où elle dépasse 1. */
+    /** Place (fraction du rayon) de la goutte [i] dans le pseudopode, 0 si elle n'en fait pas partie. */
+    private fun reachDistance(i: Int) = when (i) {
+        REACH_NECK -> 1.32
+        REACH_TIP -> 1.75
+        else -> 0.0
+    }
+
+    /**
+     * Valeur du champ de métaballes en (x, y), gouttelettes proches comprises ; le fluide est là
+     * où elle dépasse 1 (la surface est la courbe iso-1).
+     */
     fun field(x: Double, y: Double): Double {
         var f = 0.0
-        for (b in blobs) {
-            val dx = x - b.x
-            val dy = y - b.y
-            f += b.r * b.r / (dx * dx + dy * dy + 1e-3)
+        for (i in 0 until BLOBS) {
+            val dx = x - bx[i]
+            val dy = y - by[i]
+            f += br2[i] / (dx * dx + dy * dy + 1e-3)
+        }
+        for (k in 0 until mergeCount) {
+            val dx = x - mergeX[k]
+            val dy = y - mergeY[k]
+            f += mergeR2[k] / (dx * dx + dy * dy + 1e-3)
         }
         return f
     }
 
-    // ---------------------------------------------------------------- Pixels
+    override fun value(x: Double, y: Double) = field(x, y)
+
+    /**
+     * Rectangle (minX, minY, maxX, maxY dans [out]) hors duquel le champ reste sous [iso] :
+     * si la somme des N termes atteint iso, l'un d'eux dépasse iso / N, donc le point est à
+     * moins de r·√(N / iso) de son centre. Sert à n'échantillonner que la zone utile.
+     */
+    fun fieldBounds(iso: Double, out: DoubleArray) {
+        val k = sqrt((BLOBS + mergeCount) / iso)
+        var minX = Double.POSITIVE_INFINITY
+        var minY = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
+        var maxY = Double.NEGATIVE_INFINITY
+        for (i in 0 until BLOBS + mergeCount) {
+            val x = if (i < BLOBS) bx[i] else mergeX[i - BLOBS]
+            val y = if (i < BLOBS) by[i] else mergeY[i - BLOBS]
+            val reach = sqrt(if (i < BLOBS) br2[i] else mergeR2[i - BLOBS]) * k
+            minX = min(minX, x - reach)
+            minY = min(minY, y - reach)
+            maxX = max(maxX, x + reach)
+            maxY = max(maxY, y + reach)
+        }
+        out[0] = minX
+        out[1] = minY
+        out[2] = maxX
+        out[3] = maxY
+    }
+
+    // ------------------------------------------------------- Gouttelettes
 
     private fun spawn(dt: Double, v: Visuals) {
         if (introT != null || squash > 0.5) return
         val rad = radius * scale
 
-        // Promenade : traînée de pixels qui s'estompe derrière elle (#15).
+        // Promenade : traînée de gouttelettes qui s'estompe derrière elle (#15).
         val speed = sqrt(v.motionX * v.motionX + v.motionY * v.motionY)
         if (speed > radius * 1.2) {
             trailTimer -= dt
             if (trailTimer <= 0) {
                 trailTimer = 0.05 / particleBudget.coerceIn(0.3, 1.0)
-                pixels += SwarmPixel(
+                droplets += Droplet(
                     -v.motionX / speed * rad * 0.9 + (rng.nextDouble() - 0.5) * rad * 0.4,
                     -v.motionY / speed * rad * 0.9 + (rng.nextDouble() - 0.5) * rad * 0.4,
                     0.0, 0.0,
                     life = 0.45,
-                    tone = if (rng.nextDouble() < 0.7) PixelTone.ENERGY else PixelTone.HALO,
+                    tone = if (rng.nextDouble() < 0.7) LiquidTone.ENERGY else LiquidTone.HALO,
                 )
             }
         }
 
-        // Délégation à Claude / tâche lourde : impulsions carrées nettes vert / orange (#14).
+        // Délégation à Claude / tâche lourde : impulsions structurées vert / orange (#14).
         if (v.mode == BubbleMode.THINKING && v.heat > 0.6 || expression == Expression.FOCUSED && v.mode == BubbleMode.SPEAKING) {
             pulseTimer -= dt
             if (pulseTimer <= 0) {
                 pulseTimer = 0.6
-                squarePulse(rad, if (((time / 0.6).toInt()) % 2 == 0) PixelTone.ENERGY else PixelTone.ORANGE)
+                squarePulse(rad, if (((time / 0.6).toInt()) % 2 == 0) LiquidTone.ENERGY else LiquidTone.ORANGE)
             }
         }
 
-        // Micro-ondulations : quelques pixels frémissent au bord de la masse en permanence.
+        // Micro-ondulations : de petites gouttes soulèvent la surface en permanence (frémissements).
         // Ancrée : plus aucune dérive.
         if (anchor > 0.8) return
         if (scale > 0.7) {
@@ -651,83 +772,83 @@ class FluidSwarm(
                 val a = rng.nextDouble() * PI2
                 val r = rad * (0.82 + rng.nextDouble() * 0.18)
                 val sp = radius * (0.15 + rng.nextDouble() * 0.2)
-                pixels += SwarmPixel(
+                droplets += Droplet(
                     cos(a) * r + offsetX, sin(a) * r + offsetY,
                     cos(a) * sp, sin(a) * sp,
                     life = 0.6 + rng.nextDouble() * 0.4,
-                    tone = if (rng.nextDouble() < 0.6) PixelTone.HALO else PixelTone.ENERGY,
+                    tone = if (rng.nextDouble() < 0.6) LiquidTone.HALO else LiquidTone.ENERGY,
                     attraction = 2.0,
                 )
             }
         }
 
-        // Pixels qui se détachent du bord puis retombent dans le tas.
+        // Gouttes qui se détachent du bord, s'étirent en goulot puis retombent dans la masse.
         detachTimer -= dt
         if (detachTimer <= 0) {
             detachTimer = (if (v.mode == BubbleMode.LISTENING) 0.12 else 0.35 + rng.nextDouble() * 0.4) / particleBudget.coerceIn(0.2, 1.0)
             val a = rng.nextDouble() * PI2
             val sp = radius * (0.5 + rng.nextDouble() * 0.8 + level * 1.5)
-            pixels += SwarmPixel(
+            droplets += Droplet(
                 cos(a) * rad * 0.9, sin(a) * rad * 0.9,
                 cos(a) * sp + sin(a) * sp * 0.6, sin(a) * sp - cos(a) * sp * 0.6,
                 life = 1.6,
-                tone = if (rng.nextDouble() < 0.25) PixelTone.ACCENT else heatTone(rng.nextDouble()),
+                tone = if (rng.nextDouble() < 0.5) LiquidTone.VIOLET else heatTone(rng.nextDouble()),
                 attraction = 3.2,
             )
         }
 
-        // Écoute : ondes de pixels vert néon et orange au rythme de la voix.
+        // Écoute : ondes vert néon et orange au rythme de la voix.
         if (v.mode == BubbleMode.LISTENING) {
             waveTimer -= dt
             if (waveTimer <= 0) {
                 waveTimer = 0.42 - 0.24 * level
                 val count = (10 + 18 * level).roundToInt()
-                ring(count, radius * (0.9 + 1.6 * level), PixelTone.ENERGY, 0.55, rad)
-                if (level > 0.35) ring(count / 2, radius * (1.3 + 1.6 * level), PixelTone.ORANGE, 0.45, rad)
+                ring(count, radius * (0.9 + 1.6 * level), LiquidTone.ENERGY, 0.55, rad)
+                if (level > 0.35) ring(count / 2, radius * (1.3 + 1.6 * level), LiquidTone.ORANGE, 0.45, rad)
             }
         } else {
             waveTimer = 0.0
         }
 
-        // Expressions : ondulations (curieux), impulsions vert/orange (enthousiaste), pixels qui coulent (perplexe).
+        // Expressions : ondulations (curieux), impulsions vert/orange (enthousiaste), gouttes qui coulent (perplexe).
         expressionTimer -= dt
         if (expressionTimer <= 0) {
             when (expression) {
                 Expression.CURIOUS -> {
                     expressionTimer = 0.9
-                    ring(8, radius * 0.7, PixelTone.ENERGY, 0.5, rad)
+                    ring(8, radius * 0.7, LiquidTone.ENERGY, 0.5, rad)
                 }
                 Expression.HAPPY -> {
                     expressionTimer = 0.45
-                    ring(10, radius * 1.4, if (rng.nextBoolean()) PixelTone.ENERGY else PixelTone.ORANGE, 0.45, rad)
+                    ring(10, radius * 1.4, if (rng.nextBoolean()) LiquidTone.ENERGY else LiquidTone.ORANGE, 0.45, rad)
                 }
                 Expression.UNSURE -> {
                     expressionTimer = 0.3
                     val x = (rng.nextDouble() - 0.5) * rad
-                    pixels += SwarmPixel(
+                    droplets += Droplet(
                         x + offsetX, rad * 0.75 + offsetY, 0.0, radius * 0.2,
                         life = 1.3,
-                        tone = if (rng.nextDouble() < 0.7) PixelTone.VIOLET else PixelTone.ACCENT,
+                        tone = if (rng.nextDouble() < 0.7) LiquidTone.VIOLET else LiquidTone.ACCENT,
                         gravity = radius * 1.2,
                     )
                 }
                 Expression.INTENT -> {
                     // Présence affirmée : fine pulsation vert néon autour du noyau.
                     expressionTimer = 1.1
-                    ring(8, radius * 0.35, PixelTone.ENERGY, 0.45, rad * 0.9)
+                    ring(8, radius * 0.35, LiquidTone.ENERGY, 0.45, rad * 0.9)
                 }
                 Expression.FOCUSED, Expression.NEUTRAL, Expression.TEASING, Expression.ALERT -> expressionTimer = 0.5
             }
         }
 
-        // Réflexion : pixels aspirés en spirale dans le vortex.
+        // Réflexion : gouttelettes aspirées en spirale dans le vortex.
         if (vortex > 0.5) {
             spiralTimer -= dt
             if (spiralTimer <= 0) {
                 spiralTimer = 0.09 - 0.05 * heat
                 val a = rng.nextDouble() * PI2
                 val d = rad * (1.5 + rng.nextDouble() * 0.4)
-                pixels += SwarmPixel(
+                droplets += Droplet(
                     cos(a) * d, sin(a) * d, 0.0, 0.0,
                     life = 1.2,
                     tone = heatTone(rng.nextDouble()),
@@ -738,18 +859,21 @@ class FluidSwarm(
         }
     }
 
-    private fun ring(count: Int, speed: Double, tone: PixelTone, life: Double, start: Double = 0.0) {
+    /** Onde : couronne de gouttelettes et vague concentrique qui l'accompagne à la surface. */
+    private fun ring(count: Int, speed: Double, tone: LiquidTone, life: Double, start: Double = 0.0) {
         val offset = rng.nextDouble() * PI2
         for (i in 0 until count) {
             val a = offset + i.toDouble() / count * PI2
-            pixels += SwarmPixel(cos(a) * start, sin(a) * start, cos(a) * speed, sin(a) * speed, life, tone)
+            droplets += Droplet(cos(a) * start, sin(a) * start, cos(a) * speed, sin(a) * speed, life, tone)
         }
+        ripples += Ripple(start, speed, life, tone)
+        if (ripples.size > MAX_RIPPLES) ripples.removeAt(0)
     }
 
-    private fun updatePixels(dt: Double) {
-        val drag = exp(-dt * 2.2)
+    private fun updateDroplets(dt: Double) {
+        val drag = exp(-dt * DRAG)
         val absorb = radius * scale * 0.55
-        for (p in pixels) {
+        for (p in droplets) {
             val d = sqrt(p.x * p.x + p.y * p.y) + 1e-3
             if (p.attraction > 0) {
                 val pull = p.attraction * radius * dt * (d / radius + 0.5)
@@ -766,63 +890,62 @@ class FluidSwarm(
             p.x += p.vx * dt
             p.y += p.vy * dt
             p.life -= dt
-            // Le pixel rappelé se refond dans le tas.
+            // La goutte rappelée se refond dans la masse.
             if (p.attraction > 0 && d < absorb && p.life < p.maxLife - 0.25) p.life = 0.0
         }
-        pixels.removeAll { it.life <= 0 }
-        if (pixels.size > 260) pixels.subList(0, pixels.size - 260).clear()
+        droplets.removeAll { it.life <= 0 }
+        if (droplets.size > MAX_DROPLETS) droplets.subList(0, droplets.size - MAX_DROPLETS).clear()
+        for (r in ripples) {
+            r.age += dt
+            r.life -= dt
+        }
+        ripples.removeAll { it.life <= 0 }
     }
 
-    // ------------------------------------------------------------- Rendu
-
-    /** Rasterise le fluide sur la grille de pixels carrés (demi-largeur, demi-hauteur). */
-    fun rasterize(halfW: Double, halfH: Double = halfW): SwarmFrame {
-        val frame = SwarmFrame(cell)
-        val nx = floor(halfW / cell).toInt()
-        val ny = floor(halfH / cell).toInt()
-        val slow = floor(time * 6).toInt()
-        val sweep = ((time * 0.35) % 1.0) * 2 - 1
-        for (j in -ny..ny) {
-            val y = j * cell
-            for (i in -nx..nx) {
-                val x = i * cell
-                val f = field(x, y)
-                if (f >= 1) {
-                    frame.add(insideTone(f, x, y, i, j, slow, sweep * halfW), x, y)
-                } else if (f > 0.6) {
-                    // Halo : lueur diffuse de pixels translucides clairsemés.
-                    if (hash(i, j, slow) < (f - 0.6) / 0.4 * 0.35) frame.add(PixelTone.HALO, x, y)
-                }
+    /**
+     * Gouttelettes rappelées vers la masse et déjà proches : elles entrent dans le champ, ce qui
+     * soulève la surface vers elles (renflement, goulot) avant la fusion. Au plus [MAX_MERGE],
+     * les plus proches d'abord.
+     */
+    private fun selectMerging() {
+        mergeCount = 0
+        val rad = radius * scale
+        val near = rad * 1.5
+        for (p in droplets) {
+            if (p.attraction <= 0) continue
+            val dist = hypot(p.x - offsetX, p.y - offsetY)
+            if (dist > near) continue
+            var k: Int
+            if (mergeCount == MAX_MERGE) {
+                if (dist >= mergeD[MAX_MERGE - 1]) continue
+                k = MAX_MERGE - 1
+            } else {
+                k = mergeCount
+                mergeCount++
             }
+            while (k > 0 && mergeD[k - 1] > dist) {
+                mergeD[k] = mergeD[k - 1]
+                mergeX[k] = mergeX[k - 1]
+                mergeY[k] = mergeY[k - 1]
+                mergeR2[k] = mergeR2[k - 1]
+                k--
+            }
+            val r = radius * MERGE_SIZE * p.size * sqrt(p.alpha)
+            mergeD[k] = dist
+            mergeX[k] = p.x
+            mergeY[k] = p.y
+            mergeR2[k] = r * r
         }
-        return frame
     }
 
-    /** Couleur d'énergie tirée pixel par pixel selon la chauffe (pas de teinte mélangée). */
-    private fun heatTone(h: Double): PixelTone =
-        if (heat < 0.5) (if (h < heat * 2) PixelTone.ORANGE else PixelTone.ENERGY)
-        else (if (h < (heat - 0.5) * 2) PixelTone.ALERT else PixelTone.ORANGE)
+    /** Couleur d'énergie tirée goutte par goutte selon la chauffe : vert → orange → rouge. */
+    private fun heatTone(h: Double): LiquidTone =
+        if (heat < 0.5) (if (h < heat * 2) LiquidTone.ORANGE else LiquidTone.ENERGY)
+        else (if (h < (heat - 0.5) * 2) LiquidTone.ALERT else LiquidTone.ORANGE)
 
-    private fun insideTone(f: Double, x: Double, y: Double, i: Int, j: Int, slow: Int, sweepX: Double): PixelTone {
-        // Germe du lancement : un point lumineux.
-        if (scale < 0.3) return if (hash(i, j, slow) < 0.5) PixelTone.ENERGY else PixelTone.ACCENT
-        if (f < 1.3) {
-            // Nappe écrasée : reflet vert néon qui balaie la surface.
-            if (squash > 0.5 && abs(x - sweepX) < cell * 3) return PixelTone.ACCENT
-            val h = hash(i, j, slow)
-            if (h < 0.18) return if (heat > 0.05) heatTone(h * 5.5) else PixelTone.ACCENT
-            if (hash(j, i, slow + 7) < orangeMix * 0.55) return PixelTone.ORANGE
-            return heatTone(hash(i + 31, j - 17, slow))
-        }
-        // Flux interne d'énergie qui circule dans la masse violette.
-        val a = atan2(y, x)
-        val d = sqrt(x * x + y * y)
-        val flow = sin(a * 3 + d / cell * 0.9 - time * (3 + 4 * vortex))
-        if (flow > 0.93 && f < 3.5 && squash < 0.5) return heatTone(hash(i, j, slow + 3))
-        // Courant interne violet / métal sombre.
-        val current = sin(x / radius * 3.3 + time * 1.3) * cos(y / radius * 3.9 - time * 0.9) + 0.3 * sin(d / radius * 6 - time * 2)
-        if (f > 2.6) return if (current > 0.35) PixelTone.CORE_LIGHT else if (current < -0.3) PixelTone.CORE_DARK else PixelTone.CORE
-        return if (current > -0.1) PixelTone.CORE_LIGHT else PixelTone.CORE
+    private fun smooth(a: Double, b: Double, x: Double): Double {
+        val t = ((x - a) / (b - a)).coerceIn(0.0, 1.0)
+        return t * t * (3 - 2 * t)
     }
 
     companion object {
@@ -830,10 +953,26 @@ class FluidSwarm(
         private const val PI2 = Math.PI * 2
         const val MAX_ORBITERS = 6
 
-        fun hash(i: Int, j: Int, k: Int): Double {
-            var h = (i * 374761393L + j * 668265263L + k * 2147483647L) and 0x7fffffffL
-            h = ((h xor (h shr 13)) * 1274126177L) and 0x7fffffffL
-            return (h and 0xffffL).toDouble() / 0xffff
-        }
+        /** Freinage des gouttelettes et des ondes (par seconde). */
+        const val DRAG = 2.2
+
+        /** Noyau + 6 lobes + 3 gouttes éloignées. */
+        private const val BLOBS = 10
+        private const val MAX_DROPLETS = 260
+        private const val MAX_RIPPLES = 12
+
+        /** Gouttelettes au plus dans le champ, et leur rayon de métaballe (fraction du rayon). */
+        const val MAX_MERGE = 10
+        const val MERGE_SIZE = 0.09
+
+        /** Gouttes qui forment le pseudopode (goulot, bout). */
+        private const val REACH_NECK = 8
+        private const val REACH_TIP = 7
+
+        /** Nappe : étendue des gouttes, hauteur de leur rangée et profondeur du bas (fractions de la zone). */
+        private const val BAND_SPAN = 0.92
+        private const val BAND_LINE = 0.45
+        private const val BAND_DEPTH = 0.8
+        private const val BAND_EYE_Y = -0.32
     }
 }

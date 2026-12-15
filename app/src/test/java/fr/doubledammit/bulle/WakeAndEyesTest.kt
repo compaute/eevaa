@@ -3,11 +3,17 @@ package fr.doubledammit.bulle
 import fr.doubledammit.bulle.command.WakeWord
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Expression
-import fr.doubledammit.bulle.fluid.EyeSprites
+import fr.doubledammit.bulle.fluid.EyeGeometry
+import fr.doubledammit.bulle.fluid.EyeLook
+import fr.doubledammit.bulle.fluid.EyeStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 class WakeAndEyesTest {
     @Test
@@ -23,25 +29,47 @@ class WakeAndEyesTest {
 
     @Test
     fun expressionsDesYeux() {
-        assertEquals(EyeSprites.WIDE, EyeSprites.forState(BubbleMode.LISTENING, Expression.NEUTRAL, 1.0, alert = false))
-        assertEquals(EyeSprites.HAPPY, EyeSprites.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = false))
-        assertEquals(EyeSprites.ERROR, EyeSprites.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = true))
-        assertEquals(EyeSprites.CLOSED, EyeSprites.forState(BubbleMode.IDLE, Expression.NEUTRAL, 0.1, alert = false))
-        assertEquals(EyeSprites.SOFT, EyeSprites.forState(BubbleMode.WANDERING, Expression.NEUTRAL, 1.0, alert = false))
+        assertEquals(EyeStyle.WIDE, EyeLook.forState(BubbleMode.LISTENING, Expression.NEUTRAL, 1.0, alert = false))
+        assertEquals(EyeStyle.HAPPY, EyeLook.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = false))
+        assertEquals(EyeStyle.ERROR, EyeLook.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = true))
+        assertEquals(EyeStyle.CLOSED, EyeLook.forState(BubbleMode.IDLE, Expression.NEUTRAL, 0.1, alert = false))
+        assertEquals(EyeStyle.SOFT, EyeLook.forState(BubbleMode.WANDERING, Expression.NEUTRAL, 1.0, alert = false))
     }
 
     @Test
     fun pupillesQuiSuiventLeRegard() {
-        val grid = Array(EyeSprites.SOFT.size) { EyeSprites.SOFT[it].toCharArray() }
-        fun pupil() = grid.flatMapIndexed { r, row -> row.indices.filter { row[it] == 'o' || row[it] == '+' }.map { r to it } }
-        val before = pupil()
-        EyeSprites.shiftPupils(grid, 1, 0)
-        assertEquals(before.map { (r, k) -> r to k + 1 }, pupil())
-        assertEquals('+', grid[3][3])
-        // Un déplacement qui sortirait du blanc de l'œil est ignoré.
-        val after = pupil()
-        EyeSprites.shiftPupils(grid, 0, -3)
-        assertEquals(after, pupil())
+        val center = EyeLook.build(EyeStyle.SOFT, 0.0, 0.0, 0.0, 1, side = -1)
+        val right = EyeLook.build(EyeStyle.SOFT, 0.0, 1.0, 0.0, 1, side = -1)
+        val up = EyeLook.build(EyeStyle.SOFT, 0.0, 0.0, -1.0, 1, side = -1)
+        assertTrue(right.pupilX > center.pupilX + 0.2)
+        assertTrue(up.pupilY < center.pupilY - 0.2)
+        // Même au bout du regard, la pupille ne sort jamais du blanc de l'œil.
+        for (style in listOf(EyeStyle.SOFT, EyeStyle.WIDE, EyeStyle.THINK, EyeStyle.FOCUS, EyeStyle.SAD, EyeStyle.SIDE, EyeStyle.SMIRK)) {
+            for (lx in listOf(-1.0, 1.0)) for (ly in listOf(-1.0, 1.0)) {
+                val e = EyeLook.build(style, 0.0, lx, ly, if (lx > 0) 1 else -1, side = 1)
+                for (k in 0 until 36) {
+                    val a = k * 2 * PI / 36
+                    val x = e.pupilX + cos(a) * e.pupilR
+                    val y = e.pupilY + sin(a) * e.pupilR
+                    assertTrue("$style ($lx, $ly)", (x / e.rx) * (x / e.rx) + (y / e.ry) * (y / e.ry) <= 1.0 + 1e-9)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun clignementContinuDesPaupieres() {
+        val g = EyeGeometry()
+        val areas = listOf(0.0, 0.5, 0.9).map { c ->
+            val e = EyeLook.build(EyeStyle.SOFT, c, 0.0, 0.0, 1, side = 1)
+            g.white(e)
+            g.area()
+        }
+        // Ouvert : l'ellipse entière ; puis le blanc visible se réduit à mesure que les paupières se rejoignent.
+        val open = EyeLook.build(EyeStyle.SOFT, 0.0, 0.0, 0.0, 1, side = 1)
+        assertEquals(PI * open.rx * open.ry, areas[0], 0.05)
+        assertTrue(areas[1] < areas[0] * 0.75 && areas[2] < areas[1] * 0.5)
+        assertTrue(EyeLook.build(EyeStyle.SOFT, 1.0, 0.0, 0.0, 1, side = 1).closed)
     }
 
 }

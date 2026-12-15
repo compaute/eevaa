@@ -6,9 +6,11 @@ import fr.doubledammit.bulle.audio.Speaker
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Visuals
-import fr.doubledammit.bulle.fluid.EyeSprites
+import fr.doubledammit.bulle.fluid.EyeGeometry
+import fr.doubledammit.bulle.fluid.EyeLook
+import fr.doubledammit.bulle.fluid.EyeStyle
 import fr.doubledammit.bulle.fluid.FluidSwarm
-import fr.doubledammit.bulle.fluid.PixelTone
+import fr.doubledammit.bulle.fluid.LiquidTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -87,12 +89,30 @@ class RegardExpressifTest {
         assertTrue("mise au point à l'entrée (paupières resserrées)", minOpen < 0.75)
         assertTrue("regard vers toi", abs(s.lookX) < 0.4 && abs(s.lookY) < 0.4)
         assertTrue("micro-ajustements, pas figé", looks.size >= 3)
-        assertEquals(EyeSprites.WIDE, EyeSprites.forState(BubbleMode.SPEAKING, Expression.INTENT, 1.0, alert = false))
+        assertEquals(EyeStyle.WIDE, EyeLook.forState(BubbleMode.SPEAKING, Expression.INTENT, 1.0, alert = false))
+        assertTrue("grands yeux quand le regard est verrouillé", listOf(-1, 1).any { EyeLook.styleOf(s, it) == EyeStyle.WIDE })
         // Sortie douce.
         run(s, Visuals(BubbleMode.IDLE), 0.2)
         assertTrue("sortie progressive", s.lock in 0.2..0.8)
         run(s, Visuals(BubbleMode.IDLE), 2.0)
         assertTrue(s.lock < 0.05)
+    }
+
+    @Test
+    fun miseAuPointPuisYeuxGrandsOuverts() {
+        // « Je te regarde » : les paupières se resserrent un instant puis se rouvrent en grand
+        // (elles ne restent pas mi-closes jusqu'au clignement suivant).
+        val life = fr.doubledammit.bulle.fluid.MicroLife(Random(1))
+        life.squeeze()
+        var minOpen = 1.0
+        repeat(9) {
+            life.update(dt, calm = 0.7, lock = 1.0)
+            minOpen = minOf(minOpen, life.openLeft)
+        }
+        assertTrue(minOpen < 0.75)
+        repeat(20) { life.update(dt, calm = 0.7, lock = 1.0) }
+        assertEquals(1.0, life.openLeft, 1e-9)
+        assertEquals(1.0, life.openRight, 1e-9)
     }
 
     @Test
@@ -109,26 +129,36 @@ class RegardExpressifTest {
         var atYou = false
         var orange = false
         var maxSide = 0.0
+        var asymmetric = false
         var t = 0.0
         while (t < 8.0) {
             s.update(dt, Visuals(BubbleMode.SPEAKING, expression = Expression.TEASING))
             if (s.teasePhase == 1) sideEye = true else atYou = true
             if (s.teasePhase == 1) maxSide = maxOf(maxSide, abs(s.lookX))
-            if (s.pixels.any { it.tone == PixelTone.ORANGE }) orange = true
+            // Regard en biais : l'œil opposé au biais est plissé, l'autre regarde de côté.
+            if (s.teasePhase == 1 && EyeLook.styleOf(s, -s.teaseDir) == EyeStyle.SMIRK && EyeLook.styleOf(s, s.teaseDir) == EyeStyle.SIDE) asymmetric = true
+            if (s.droplets.any { it.tone == LiquidTone.ORANGE }) orange = true
             t += dt
         }
         assertTrue("regard en biais", sideEye && maxSide > 0.8)
         assertTrue("retour vers toi", atYou)
-        assertTrue("petit glissement de pixels orange", orange)
+        assertTrue("plissement asymétrique", asymmetric)
+        assertTrue("petit glissement de gouttelettes orange", orange)
     }
 
     @Test
-    fun spritesTaquinsAlignes() {
-        for (sprite in listOf(EyeSprites.SIDE, EyeSprites.SMIRK)) {
-            assertEquals(EyeSprites.SOFT.size, sprite.size)
-            assertTrue(sprite.all { it.length == EyeSprites.SOFT[0].length })
-            assertTrue(sprite.any { it.contains('g') })
-        }
-        assertEquals(EyeSprites.SOFT, EyeSprites.forState(BubbleMode.SPEAKING, Expression.TEASING, 1.0, alert = false))
+    fun yeuxTaquinsVectoriels() {
+        // Œil plissé plus fermé que l'œil en biais ; les deux pupilles collées du côté du biais, liseré néon.
+        val g = EyeGeometry()
+        val smirk = EyeLook.build(EyeStyle.SMIRK, 0.0, 0.0, 0.0, teaseDir = 1, side = -1)
+        val side = EyeLook.build(EyeStyle.SIDE, 0.0, 0.0, 0.0, teaseDir = 1, side = 1)
+        g.white(smirk)
+        val smirkArea = g.area()
+        g.white(side)
+        assertTrue(smirkArea < g.area() * 0.8)
+        assertTrue(smirk.pupilX > 0 && side.pupilX > 0)
+        assertTrue(smirk.neonLid && side.neonLid)
+        assertTrue("paupière basse relevée (plissement)", smirk.lowerY < smirk.ry * 0.95)
+        assertEquals(EyeStyle.SOFT, EyeLook.forState(BubbleMode.SPEAKING, Expression.TEASING, 1.0, alert = false))
     }
 }

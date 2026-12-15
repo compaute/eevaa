@@ -5,9 +5,10 @@ import fr.doubledammit.bulle.ai.ToneDetector
 import fr.doubledammit.bulle.core.BubbleMode
 import fr.doubledammit.bulle.core.Expression
 import fr.doubledammit.bulle.core.Visuals
-import fr.doubledammit.bulle.fluid.EyeSprites
+import fr.doubledammit.bulle.fluid.EyeLook
+import fr.doubledammit.bulle.fluid.EyeStyle
 import fr.doubledammit.bulle.fluid.FluidSwarm
-import fr.doubledammit.bulle.fluid.PixelTone
+import fr.doubledammit.bulle.fluid.LiquidTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -59,25 +60,27 @@ class ExpressionsTest {
     }
 
     @Test
-    fun spritesSelonExpression() {
-        assertEquals(EyeSprites.SAD, EyeSprites.forState(BubbleMode.SPEAKING, Expression.UNSURE, 1.0, alert = false))
-        assertEquals(EyeSprites.FOCUS, EyeSprites.forState(BubbleMode.SPEAKING, Expression.FOCUSED, 1.0, alert = false))
-        assertEquals(EyeSprites.WIDE, EyeSprites.forState(BubbleMode.IDLE, Expression.CURIOUS, 1.0, alert = false))
+    fun regardSelonExpression() {
+        assertEquals(EyeStyle.SAD, EyeLook.forState(BubbleMode.SPEAKING, Expression.UNSURE, 1.0, alert = false))
+        assertEquals(EyeStyle.FOCUS, EyeLook.forState(BubbleMode.SPEAKING, Expression.FOCUSED, 1.0, alert = false))
+        assertEquals(EyeStyle.WIDE, EyeLook.forState(BubbleMode.IDLE, Expression.CURIOUS, 1.0, alert = false))
         // Une vraie erreur garde l'alerte, même perplexe.
-        assertEquals(EyeSprites.ERROR, EyeSprites.forState(BubbleMode.SPEAKING, Expression.UNSURE, 1.0, alert = true))
-        for (sprite in listOf(EyeSprites.SAD, EyeSprites.FOCUS)) {
-            assertEquals(EyeSprites.SOFT.size, sprite.size)
-            assertTrue(sprite.all { it.length == EyeSprites.SOFT[0].length })
-        }
+        assertEquals(EyeStyle.ERROR, EyeLook.forState(BubbleMode.SPEAKING, Expression.UNSURE, 1.0, alert = true))
+        // Perplexe : sourcils tombants, petites pupilles basses ; concentré : paupière néon à mi-hauteur.
+        val sad = EyeLook.build(EyeStyle.SAD, 0.0, 0.0, 0.0, 1, side = -1)
+        val soft = EyeLook.build(EyeStyle.SOFT, 0.0, 0.0, 0.0, 1, side = -1)
+        assertTrue(sad.brow && sad.pupilR < soft.pupilR && sad.pupilY > 0)
+        val focus = EyeLook.build(EyeStyle.FOCUS, 0.0, 0.0, 0.0, 1, side = 1)
+        assertTrue(focus.neonLid && focus.upperY > -focus.ry * 0.5)
     }
 
     @Test
-    fun perplexeLaMasseSAffaisseEtDesPixelsCoulent() {
+    fun perplexeLaMasseSAffaisseEtDesGouttesCoulent() {
         val neutral = settled().also { simulate(it, Visuals(BubbleMode.SPEAKING), 2.0) }
         val unsure = settled().also { simulate(it, Visuals(BubbleMode.SPEAKING, expression = Expression.UNSURE), 2.0) }
         assertTrue(unsure.sag > 0.9)
         assertTrue("yeux plus bas", unsure.eyeCenterY > neutral.eyeCenterY + 1)
-        assertTrue("pixels qui coulent", unsure.pixels.any { it.gravity > 0 && it.vy > 0 })
+        assertTrue("gouttes qui coulent", unsure.droplets.any { it.gravity > 0 && it.vy > 0 })
         assertTrue("regard vers le bas", unsure.lookY > 0.5)
     }
 
@@ -88,15 +91,17 @@ class ExpressionsTest {
         assertTrue(s.bounce > 0.9)
         var minY = Double.MAX_VALUE
         var maxY = -Double.MAX_VALUE
+        var orange = false
         var t = 0.0
         while (t < 1.0) {
             s.update(dt, Visuals(BubbleMode.SPEAKING, expression = Expression.HAPPY))
             minY = minOf(minY, s.eyeCenterY)
             maxY = maxOf(maxY, s.eyeCenterY)
+            if (s.droplets.any { it.tone == LiquidTone.ORANGE }) orange = true
             t += dt
         }
         assertTrue("rebond visible", maxY - minY > 1.5)
-        assertTrue(s.pixels.any { it.tone == PixelTone.ORANGE })
+        assertTrue("touches orange (ondes enthousiastes)", orange)
     }
 
     @Test

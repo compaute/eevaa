@@ -1,6 +1,6 @@
 package fr.doubledammit.bulle.core
 
-/** États visuels du tas de pixels. */
+/** États visuels de la masse liquide. */
 enum class BubbleMode(val label: String) {
     IDLE("Repos"),
     WANDERING("Promenade"),
@@ -41,11 +41,11 @@ sealed interface Posture {
     /** Au centre de l'écran, immobile. */
     data object Center : Posture
 
-    /** Plein écran : cadre de pixels autour de l'écran, la bulle au centre en haut, face à toi. */
+    /** Plein écran : film liquide le long des bords de l'écran, la bulle au centre en haut, face à toi. */
     data object FullScreen : Posture
 }
 
-/** Ton / humeur exprimés par le tas (yeux, rebond, affaissement…). */
+/** Ton / humeur exprimés par la masse (yeux, rebond, affaissement…). */
 enum class Expression(val label: String) {
     NEUTRAL("Neutre"),
     CURIOUS("Curieux"),
@@ -98,6 +98,12 @@ data class Visuals(
     val anchored: Boolean = false,
     /** Curiosité près d'un bord : mini-renflement de ce côté (-1 gauche, 1 droite, 0 aucun) (#27). */
     val lean: Double = 0.0,
+    /**
+     * Agglutination vers une zone analysée (#19) : direction du pseudopode liquide, de norme
+     * 0 (aucun) à 1 (bras bien tendu).
+     */
+    val reachX: Double = 0.0,
+    val reachY: Double = 0.0,
 )
 
 /** Rectangle (px écran, ou fraction 0..1 de l'image analysée). */

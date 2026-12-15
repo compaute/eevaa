@@ -105,7 +105,7 @@ class LotCAnimationsTest {
         fx.open(540.0, 300.0, 1080.0, 2400.0)
         repeat(60) { fx.step(1.0 / 60, BubbleMode.IDLE, 0.0, Expression.NEUTRAL, false) }
         assertEquals(FullScreenFx.Phase.ACTIVE, fx.phase)
-        assertTrue("les pixels encadrent l'écran", fx.meanDistanceToTargets() < 60)
+        assertTrue("les gouttelettes encadrent l'écran", fx.meanDistanceToTargets() < 60)
         repeat(30) { fx.step(1.0 / 60, BubbleMode.LISTENING, 1.0, Expression.NEUTRAL, false) }
         assertEquals(FullScreenFx.Tint.GREEN_ORANGE, fx.tint)
         repeat(30) { fx.step(1.0 / 60, BubbleMode.THINKING, 0.0, Expression.NEUTRAL, false) }
@@ -137,12 +137,12 @@ class LotCAnimationsTest {
     fun orbiteTraineeEtAncrage() {
         val s = FluidSwarm(30.0, intro = false, rng = Random(3))
         repeat(60) { s.update(1.0 / 60, Visuals(BubbleMode.IDLE)) }
-        assertTrue("orbite de pixels", s.orbiterCount >= 2)
+        assertTrue("orbite de gouttelettes", s.orbiterCount >= 2)
         repeat(30) { s.update(1.0 / 60, Visuals(BubbleMode.WANDERING, motionX = 200.0)) }
-        assertTrue("traînée derrière elle", s.pixels.count { it.vx == 0.0 && it.vy == 0.0 || it.x < 0 } > 0)
+        assertTrue("traînée derrière elle", s.droplets.count { it.vx == 0.0 && it.vy == 0.0 || it.x < 0 } > 0)
         val anchored = FluidSwarm(30.0, intro = false, rng = Random(3))
         repeat(240) { anchored.update(1.0 / 60, Visuals(BubbleMode.IDLE, anchored = true)) }
-        assertTrue("ancrée : plus de frémissements", anchored.pixels.size <= 3)
+        assertTrue("ancrée : plus de frémissements", anchored.droplets.size <= 3)
     }
 
     @Test

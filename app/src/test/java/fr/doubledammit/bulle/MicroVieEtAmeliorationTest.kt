@@ -55,12 +55,12 @@ class MicroVieEtAmeliorationTest {
         while (t < 20.0) {
             s.update(dt, Visuals(BubbleMode.IDLE))
             looks += (s.lookX * 4).toInt()
-            if (s.pixels.size > 0) shimmer = true
+            if (s.droplets.size > 0) shimmer = true
             t += dt
         }
         assertTrue("le regard bouge", looks.size >= 4)
         assertTrue("frémissements autour de la masse", shimmer)
-        assertTrue("pas de nuée de pixels au repos", s.pixels.size < 25)
+        assertTrue("pas de nuée de gouttelettes au repos", s.droplets.size < 25)
     }
 
     @Test

@@ -19,4 +19,11 @@ object Palette {
         val a = (alpha.coerceIn(0.0, 1.0) * 255).toInt()
         return (color and 0x00FFFFFF) or (a shl 24)
     }
+
+    /** Mélange de deux couleurs de la palette (t = 0 → a, 1 → b), opacités comprises. */
+    fun mix(a: Int, b: Int, t: Double): Int {
+        val u = t.coerceIn(0.0, 1.0)
+        fun ch(shift: Int) = ((((a ushr shift) and 0xFF) * (1 - u) + ((b ushr shift) and 0xFF) * u) + 0.5).toInt() and 0xFF
+        return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
 }

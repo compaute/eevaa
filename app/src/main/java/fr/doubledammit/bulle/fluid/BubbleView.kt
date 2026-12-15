@@ -10,26 +10,27 @@ import fr.doubledammit.bulle.system.EdgeLife
 import kotlin.math.min
 
 /**
- * Vue animée (60 FPS via Choreographer) du tas de pixels liquide.
- * Selon l'état : tas libre, nappe écrasée en haut, ou ondulation de bord.
+ * Vue animée (jusqu'à 60 i/s via Choreographer) de la masse liquide.
+ * Selon l'état : masse libre, nappe écrasée en haut, tête qui dépasse du bord, ou goutte
+ * aplatie contre le bord (repli).
  */
 class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = true) : View(context), Choreographer.FrameCallback {
 
     val swarm = FluidSwarm(radius = coreDiameterPx / 2.0, intro = playIntro)
-    private val renderer = SwarmRenderer()
+    private val renderer = LiquidRenderer()
     private var lastFrameNanos = 0L
     private var running = false
 
     /** État courant, mis à jour par le contrôleur ou la session. */
     var visuals = Visuals(BubbleMode.IDLE)
 
-    /** Repli sur un bord : dessine l'ondulation au lieu du tas. */
+    /** Repli sur un bord : dessine la goutte aplatie contre le bord au lieu de la masse. */
     var dockLeft: Boolean? = null
 
-    /** Tête qui dépasse du bord (gauche = true) : le tas est centré près du bord de la vue. */
+    /** Tête qui dépasse du bord (gauche = true) : la masse est centrée près du bord de la vue. */
     var peekLeft: Boolean? = null
 
-    /** Vie du bord (réveil, frisson, bouderie, notification…) pour l'ondulation de repli. */
+    /** Vie du bord (réveil, frisson, bouderie, notification…) pour la goutte de repli. */
     var edge: EdgeLife? = null
 
     /** Numéros des animations actives à afficher (vérification), null = rien. */
@@ -109,6 +110,7 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
         }
         if (pendingDt >= 1.0 / targetFps - 0.002 || dt == 0.0 || collapseT != null) {
             swarm.bandHalfWidth = width / 2.0
+            swarm.bandHalfHeight = height / 2.0
             swarm.update(min(pendingDt, 0.1), visuals)
             pendingDt = 0.0
             invalidate()
@@ -119,10 +121,7 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
     override fun onDraw(canvas: Canvas) {
         val dock = dockLeft
         if (dock != null) {
-            renderer.drawDockRipple(
-                canvas, width.toFloat(), height.toFloat(), dock, swarm.time,
-                swarm.cell.toFloat() * 1.1f, visuals.heat >= 0.99, edge,
-            )
+            renderer.drawDock(canvas, width.toFloat(), height.toFloat(), dock, swarm.time, visuals.heat >= 0.99, edge)
             return
         }
         collapseT?.let { c ->
@@ -135,7 +134,7 @@ class BubbleView(context: Context, coreDiameterPx: Float, playIntro: Boolean = t
         }
         val peek = peekLeft
         if (peek != null) {
-            // Seule une petite tête sort du bord : le centre du tas est collé au bord de l'écran.
+            // Seule une petite tête sort du bord : le centre de la masse est collé au bord de l'écran.
             val cx = if (peek) width * 0.2f else width * 0.8f
             renderer.drawSwarm(canvas, swarm, cx, height / 2f, width.toFloat(), height / 2f)
             return

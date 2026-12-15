@@ -454,7 +454,7 @@ class CompanionController(
                     if (!dragging && !longPressed && hypot(dx, dy) > slop) {
                         dragging = true
                         handler.removeCallbacks(longPress)
-                        // Sortir d'une posture fixe : le compagnon redevient un tas libre sous le doigt.
+                        // Sortir d'une posture fixe : le compagnon redevient une masse libre sous le doigt.
                         // L'utilisateur reprend la main : plus de retour automatique (poste, repli, zone visitée).
                         homeBox = null
                         returnToDock = null
@@ -579,7 +579,7 @@ class CompanionController(
             moveTo(fx, fy, size, size)
         }
 
-        // Vitesse lissée (en dp/s) pour étirer le tas dans le sens du mouvement.
+        // Vitesse lissée (en dp/s) pour étirer la masse dans le sens du mouvement.
         val k = 1 - exp(-dt * 10)
         motionX += ((fx - prevX) / dt / density - motionX) * k
         motionY += ((fy - prevY) / dt / density - motionY) * k
@@ -661,7 +661,7 @@ class CompanionController(
                 gazeY = null
             }
         }
-        // Les déplacements sont en px écran ; le tas raisonne en px de la vue (même échelle).
+        // Les déplacements sont en px écran ; la masse raisonne en px de la vue (même échelle).
         view.visuals = Visuals(
             mode, audioLevel, heat, motionX * density, motionY * density,
             expression = expression,
@@ -673,6 +673,9 @@ class CompanionController(
             lean = lean,
             // Plein écran : quand elle te répond, elle te regarde (#42).
             gazeLock = posture == Posture.FullScreen && sessionMode == BubbleMode.SPEAKING && !replyShown,
+            // Zone analysée visitée : la masse tend un pseudopode liquide vers elle (#19).
+            reachX = (visitGazeX ?: 0.0) * REACH,
+            reachY = (visitGazeY ?: 0.0) * REACH,
         )
         fullScreenSink?.invoke(view.visuals)
         if (fullStage != FullStage.NONE && now >= fullStageUntil) {
@@ -754,5 +757,8 @@ class CompanionController(
 
     private companion object {
         const val WANDER_SPEED_DP = 42.0
+
+        /** Intensité du pseudopode tendu vers une zone visitée (0..1). */
+        const val REACH = 0.9
     }
 }

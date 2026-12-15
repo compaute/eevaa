@@ -13,7 +13,7 @@ import kotlin.random.Random
  *    œil plissé « curieux » quelques instants ;
  *  - petits coups d'œil rapides à gauche / à droite, puis retour ;
  *  - respiration lente de la masse ;
- *  - rythme des micro-ondulations (pixels qui frémissent autour du tas).
+ *  - rythme des micro-ondulations (gouttelettes qui soulèvent la surface de la masse).
  */
 class MicroLife(private val rng: Random) {
     enum class Blink { SINGLE, DOUBLE, LAGGED, SQUINT }
@@ -86,7 +86,7 @@ class MicroLife(private val rng: Random) {
         if (squeezeT >= SQUEEZE) squeezeT = -1.0
     }
 
-    /** Nombre de pixels de frémissement à faire naître pendant ce pas (≈ 5 par seconde). */
+    /** Nombre de gouttelettes de frémissement à faire naître pendant ce pas (≈ 5 par seconde). */
     fun shimmerCount(dt: Double, calm: Double): Int {
         shimmerAcc += dt * 5.0 * calm.coerceIn(0.3, 1.0) * vivacity
         val n = shimmerAcc.toInt()
@@ -125,6 +125,10 @@ class MicroLife(private val rng: Random) {
             }
             return
         }
+        // Hors clignement, les yeux sont grands ouverts : la « mise au point » ne fait que les
+        // resserrer un instant (sinon ils resteraient mi-clos jusqu'au clignement suivant).
+        openLeft = 1.0
+        openRight = 1.0
         blinkTimer -= dt
         if (blinkTimer <= 0) {
             val r = rng.nextDouble()
