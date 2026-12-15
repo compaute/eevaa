@@ -6,7 +6,11 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 
 ## Stack retenue (sans Flutter)
 - Kotlin, Android natif, Views + Canvas (aucun framework UI tiers).
-- Dépendances : `androidx.core` (FileProvider, ServiceCompat) ; tests : JUnit + org.json.
+- Dépendances : `androidx.core` (FileProvider, ServiceCompat) ; écoute hors ligne : Vosk
+  (`com.alphacephei:vosk-android` + JNA) ; voix hors ligne : sherpa-onnx 1.13.8 (AAR GitHub
+  téléchargé au build, empreinte SHA-256 vérifiée) ; `commons-compress` (modèle .tar.bz2) ;
+  tests : JUnit + org.json. Bibliothèques natives limitées à arm64-v8a et armeabi-v7a,
+  compressées dans l'APK.
 - Overlay : service au premier plan + `WindowManager` (TYPE_APPLICATION_OVERLAY).
 - Build : Gradle 8.11 / AGP 8.7 / Kotlin 2.1 sur GitHub Actions ; APK signé avec
   `signing/bulle.keystore`, publié dans les Releases (`v1.0.N`, versionCode N).
@@ -38,6 +42,54 @@ Fichier de suivi persistant de la boucle (skill autonomous-loops, pattern
 - [x] 4. Voix, clés chiffrées, vision et recherche par image, assistant + Claude (+ tests)
 - [x] Gate CI verte et APK publié (voir journal ci-dessous)
 - [x] 5. Animations vivantes (branche `feat/animations-vivantes`, voir section dédiée)
+- [x] 6. Fiabilité : micro continu hors ligne, voix gratuite, vraies actions (branche `feat/fiabilite`)
+
+## Fiabilité : micro, voix gratuite, vraies actions (branche `feat/fiabilite`)
+Retour utilisateur : micro qui s'active / se désactive sans arrêt, voix Android horrible, voix IA
+payante ou limitée, « la moitié des demandes impossibles ». Validation explicite du propriétaire
+pour les nouvelles bibliothèques (Vosk, sherpa-onnx, commons-compress) et autorisations (réveil,
+contacts ; + état du réseau pour le téléchargement en Wi-Fi seulement).
+
+### Lot 1 — écoute continue hors ligne (`audio/OfflineListener`, `VoiceGate`, `ModelStore`)
+- Un seul `AudioRecord` 16 kHz reste ouvert tant que la bulle écoute : plus de relance de la
+  reconnaissance d'Android toutes les quelques secondes, plus de bip.
+- `VoiceGate` : passages de voix repérés par l'énergie au-dessus du bruit de fond (le moment le
+  plus calme des 3 dernières secondes), 400 ms gardées avant l'ouverture ; en silence, aucun calcul.
+- Veille : grammaire Vosk réduite (« bulle », « hé / dis / ok bulle » + mots concurrents « boule »,
+  « bu », « nul », « bus », « pull »). Mesuré par une sonde CI sur 18 phrases de synthèse : 8 appels
+  sur 8, 0 faux réveil sur 10 phrases sans « Bulle » (la grammaire « bulle » seule faisait 3 faux
+  réveils). Seuil de confiance réglable (sensibilité basse / normale / haute).
+- « Bulle » trouvé → la suite de la phrase est transcrite en dictée libre (à partir de la fin du mot,
+  instants Vosk) ; « Bulle » seul → l'écoute de la question démarre aussitôt, sans perte.
+- Questions captées hors ligne ; avec une clé Mistral, les vraies questions (pas les ordres) sont
+  retranscrites précisément par Voxtral (`MistralStt`), repli sur le texte de Vosk.
+- Pendant qu'elle parle : micro ouvert mais son ignoré, 400 ms de garde à la fin (écho).
+- Modèles téléchargés une fois (Wi-Fi automatique ou bouton), reprise après coupure (Range),
+  empreinte SHA-256 vérifiée, extraction protégée contre les chemins piégés.
+- Repli sur la reconnaissance d'Android si le modèle manque ou si l'écoute échoue (nouvel essai
+  après une minute) ; option « Question : Google » pour qui préfère sa précision.
+
+### Lot 2 — voix neuronale gratuite (`audio/LocalTts`, `FrenchSpeech`)
+- Supertonic 3 (int8, sherpa-onnx) : français, 10 voix (5 féminines, 5 masculines), vitesse réglable.
+  Mesuré sur la machine de build : 6 s de voix générées en 1 s (2 cœurs). Phrase par phrase pendant
+  la lecture ; moteur chargé pendant que l'IA réfléchit, libéré après 5 min sans parler.
+- `FrenchSpeech` écrit en toutes lettres nombres, heures, dates, degrés, pourcentages, euros, unités,
+  ordinaux, versions, numéros de téléphone ; retire émojis et liens.
+- Moteur par défaut « hors ligne » (migration une fois des réglages existants) ; Mistral / Gemini au
+  choix ; ordre de repli : choix → hors ligne → Mistral → Gemini → voix Android.
+
+### Lot 3 — vraies actions (`command/ActionParser`, `TimeParser`, `FrenchNumbers`, `system/PhoneActions`)
+- Comprises localement, sans IA : réveils (répétitions), minuteurs, rappels (« rappelle-moi de … à /
+  dans … »), appels et SMS / WhatsApp par le nom du contact, itinéraires, musique et touches média,
+  YouTube, recherche web, lampe, volume, sonnerie, réglages, heure, date, batterie, météo
+  (Open-Meteo, gratuit, sans clé), notes, liste de courses, agenda, photo / vidéo.
+- Tolère la dictée hors ligne : nombres en lettres, « appel maman », « ajout du lait », « mais un
+  minuteur », « cette heure et demie » (= sept heures et demie).
+- Relances : « mets une alarme » → « À quelle heure ? » ; la réponse est complétée et relue.
+- Ce qui envoie ou appelle ouvre l'appli concernée pré-remplie : l'utilisateur garde le dernier geste.
+- L'IA connaît ces formes (lignes ACTION) et ne doit plus répondre « je ne peux pas ».
+- Journal des demandes ratées (`core/FailureLog`) : action impossible, contact introuvable, IA qui
+  refuse ; visible dans les paramètres, envoyable en une demande d'amélioration GitHub.
 
 ## Animations vivantes (branche `feat/animations-vivantes`)
 Palette inchangée (#4B2E83/#2A154B, #1A1A24, #39FF14/#8CE000, #FF6B00, #FF003C).
@@ -226,7 +278,19 @@ boutons dans « Dernière réponse »).
   Avertissements restants : 3 dépréciations Android (statusBarColor,
   SOFT_INPUT_ADJUST_RESIZE), sans effet sur le fonctionnement.
 
+- Campagne fiabilité (`feat/fiabilite`) : 125 tests JVM ; compilation complète vérifiée aussi en
+  local (kotlinc 2.1 + android.jar 35) avant chaque envoi ; CI verte à chaque lot.
+
 ## À vérifier sur téléphone (non testable en CI)
+- Fiabilité : après la mise à jour, en Wi-Fi, Paramètres → « Écoute et voix hors ligne » montre les
+  deux téléchargements puis « installée ✓ ». Dire « Bulle » plusieurs fois : le micro ne se coupe plus,
+  aucun bip ; « Dernière phrase comprise » montre ce qu'elle entend. Régler la sensibilité si elle se
+  réveille trop ou pas assez.
+- Voix hors ligne : Tester chaque voix (bouton « Voix hors ligne »), vitesse ; première réponse après
+  une pause : délai de chargement du moteur (1 à 2 s).
+- Actions : « mets un minuteur de 5 minutes », « réveille-moi demain à 7 h », « appelle maman »
+  (autoriser les contacts), « envoie un message à … disant … », « allume la lampe », « météo »,
+  « ajoute du lait à la liste de courses » ; vérifier les demandes ratées dans les paramètres.
 - Overlay : glisser, aimantation coin/bord, repli, nappe écrasée, promenade.
 - Micro depuis la bulle flottante (restrictions Android en arrière-plan).
 - Capture d'écran (accord MediaProjection) + bordures de scan + analyse.

@@ -24,6 +24,11 @@ affichée en haut de l'écran principal et dans le menu de la bulle.
 | « promène-toi » / « reviens au centre » / « cache-toi sur le bord » | Postures |
 | « analyse l'écran », « traduis ce qu'il y a à l'écran » | Capture + bordures de scan aux coins + analyse |
 | « analyse une image » | Import depuis la galerie + analyse |
+| « réveille-moi à 7 h », « minuteur de 10 minutes », « rappelle-moi de … dans 20 minutes » | Réveil / minuteur réglés directement |
+| « appelle maman », « envoie un message à Paul disant … » | Appel ou SMS pré-rempli (contacts autorisés) |
+| « météo à Lyon demain », « quelle heure est-il », « batterie » | Réponse locale (météo Open-Meteo, gratuite) |
+| « allume la lampe », « monte le son », « mets de la musique », « emmène-moi à la gare » | Actions du téléphone |
+| « note que … », « ajoute du lait à la liste de courses » | Notes et liste gardées sur le téléphone |
 
 Toute autre phrase part à l'assistant principal ; code, débogage et analyses
 longues partent à Claude (routage automatique ou bouton « Envoyer à Claude »).
@@ -49,8 +54,11 @@ Les réponses d'analyse d'image proposent « Rechercher » (recherche web) et
 ## Voix et personnalité
 - Après une réponse à une question posée à la voix, Bulle reste à l'écoute : enchaîne
   directement, ou dis « merci » / ne dis rien pour qu'elle se range.
-- Voix naturelle par Gemini TTS (clé Gemini, en ligne), intonation selon l'émotion ;
-  repli automatique sur la voix Android.
+- Écoute hors ligne (Vosk) : micro ouvert en continu sans bip ni coupure, mot « Bulle »
+  reconnu sur le téléphone ; questions transcrites hors ligne (ou par Mistral avec une clé).
+- Voix neuronale gratuite hors ligne (Supertonic 3) par défaut, 10 voix ; Mistral ou Gemini
+  au choix ; repli automatique sur la voix Android.
+- Modèles hors ligne (41 Mo + 129 Mo) téléchargés une fois, automatiquement en Wi-Fi.
 - Personnalité au choix dans les paramètres (Espiègle et chaleureuse par défaut) + traits libres.
 
 ## Développement

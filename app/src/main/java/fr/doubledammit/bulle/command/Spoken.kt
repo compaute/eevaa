@@ -20,12 +20,16 @@ object Spoken {
         val h = seconds / 3600
         val m = seconds % 3600 / 60
         val s = seconds % 60
-        val parts = ArrayList<String>()
-        if (h > 0) parts += if (h == 1) "1 heure" else "$h heures"
-        if (m > 0) parts += if (h > 0) "$m" else if (m == 1) "1 minute" else "$m minutes"
-        if (s > 0) parts += if (h > 0 || m > 0) "$s" else if (s == 1) "1 seconde" else "$s secondes"
-        if (h == 0 && m > 0 && s > 0) parts[0] = if (m == 1) "1 minute" else "$m minutes"
-        return parts.joinToString(" ").ifEmpty { "0 seconde" }
+        val hours = if (h == 1) "1 heure" else "$h heures"
+        val minutes = if (m == 1) "1 minute" else "$m minutes"
+        val secs = if (s <= 1) "$s seconde" else "$s secondes"
+        return when {
+            h > 0 && m > 0 -> "$hours $m"
+            h > 0 -> hours
+            m > 0 && s > 0 -> "$minutes $s"
+            m > 0 -> minutes
+            else -> secs
+        }
     }
 
     /** « 7 h 30 », « 7 h », « midi », « minuit ». */

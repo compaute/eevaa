@@ -68,6 +68,9 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     private var closeView: TextView? = null
     private var scanView: ScanCornersView? = null
     private var inAppVisible = true
+
+    /** Page au premier plan : seule condition pour écouter depuis la page (jamais en arrière-plan). */
+    private var resumed = false
     private var update: UpdateInfo? = null
     private var downloading = false
     private val galleryAnimators = ArrayList<(Double) -> Unit>()
@@ -113,6 +116,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         session.reload()
         controller.setLiveliness(session.settings.liveliness)
         controller.showAnimationIds = session.settings.showAnimationIds
@@ -124,6 +128,7 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
     }
 
     override fun onPause() {
+        resumed = false
         session.setWakeWordActive(false)
         super.onPause()
     }
@@ -275,6 +280,8 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
             else -> "Autoriser l'affichage par-dessus"
         }
         layer.visibility = if (!running && inAppVisible) View.VISIBLE else View.GONE
+        // Bulle flottante arrêtée depuis cette page : l'écoute revient ici.
+        if (resumed) session.setWakeWordActive(!running && inAppVisible)
     }
 
     private fun onOverlayButton() {
@@ -282,6 +289,8 @@ class MainActivity : Activity(), BubbleHost, AssistantSession.Ui {
             OverlayService.running -> OverlayService.stop(this)
             Settings.canDrawOverlays(this) -> {
                 session.dismiss()
+                // Une seule écoute à la fois : la bulle flottante prend le micro.
+                session.setWakeWordActive(false)
                 OverlayService.start(this)
                 Toast.makeText(this, "Bulle flottante lancée.", Toast.LENGTH_SHORT).show()
             }

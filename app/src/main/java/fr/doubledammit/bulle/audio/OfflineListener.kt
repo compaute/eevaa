@@ -151,7 +151,14 @@ class OfflineListener(context: Context) {
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return "Autorise le micro pour que Bulle t'entende."
         }
-        val record = openRecord() ?: return "Micro indisponible (utilisé par une autre appli ?)."
+        // La reconnaissance d'Android peut garder le micro un court instant : quelques essais avant d'abandonner.
+        var record = openRecord()
+        var attempt = 0
+        while (record == null && wanted && attempt++ < OPEN_ATTEMPTS) {
+            Thread.sleep(OPEN_RETRY_MS)
+            record = openRecord()
+        }
+        if (record == null) return if (wanted) "Micro indisponible (utilisé par une autre appli ?)." else null
         try {
             record.startRecording()
             isRunning = true
@@ -340,7 +347,11 @@ class OfflineListener(context: Context) {
                 closeRecognizers()
                 val text = WakeWord.stripLeading(fullText.toString())
                 fullText.setLength(0)
-                if (text.isBlank()) return
+                // Bruit, souffle ou fin de sa propre voix transcrits en « euh », « ah » : ce n'est pas une phrase.
+                if (text.isBlank() || isFiller(text)) {
+                    segment.clear()
+                    return
+                }
                 val audio = Pcm.concat(segment)
                 segment.clear()
                 remember(text)
@@ -349,6 +360,11 @@ class OfflineListener(context: Context) {
             }
             Mode.PAUSED -> Unit
         }
+    }
+
+    private fun isFiller(text: String): Boolean {
+        val words = text.split(' ').filter { it.isNotBlank() }
+        return words.all { it in FILLERS } || (words.size == 1 && words[0].length <= 2 && words[0] !in SHORT_ANSWERS)
     }
 
     private fun append(text: String) {
@@ -369,7 +385,11 @@ class OfflineListener(context: Context) {
         const val FOLLOW_UP_TIMEOUT_MS = 7_000L
         private const val WAKE_HANGOVER_MS = 800
         private const val QUESTION_HANGOVER_MS = 1_000
-        private const val ECHO_GUARD_MS = 250L
+        private const val ECHO_GUARD_MS = 400L
+        private const val OPEN_ATTEMPTS = 6
+        private const val OPEN_RETRY_MS = 300L
+        private val FILLERS = setOf("euh", "heu", "hein", "ah", "oh", "bah", "ben", "hum", "hm", "mm", "mmh", "pff", "le", "la", "les", "de", "et")
+        private val SHORT_ANSWERS = setOf("ok", "si", "un", "go")
 
         /** Diagnostic (paramètres) : dernière phrase comprise, quand, et confiance du dernier « Bulle ». */
         @Volatile
