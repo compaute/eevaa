@@ -57,7 +57,8 @@ object FrenchSpeech {
             1 -> "-et-un"
             else -> "-" + UNITS[u]
         }
-        n < 80 -> "soixante" + if (n == 71) "-et-onze" else "-" + below100(n - 60)
+        n == 71 -> "soixante-et-onze"
+        n < 80 -> "soixante-" + below100(n - 60)
         n == 80 -> "quatre-vingts"
         else -> "quatre-vingt-" + below100(n - 80)
     }
