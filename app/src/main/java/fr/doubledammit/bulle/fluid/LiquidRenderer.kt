@@ -392,87 +392,173 @@ class LiquidRenderer {
         }
     }
 
-    // ------------------------------------------------------------- Yeux
+    // ------------------------------------------------------------- Visage
 
     /**
-     * Deux yeux vectoriels au milieu de la masse : blanc découpé par les paupières, grande pupille
-     * qui suit le regard, reflets, liseré vert néon des paupières plissées, sourcils perplexes,
-     * yeux rieurs ^^, > < d'erreur, trait des yeux fermés, joues orangées.
+     * Visage vectoriel au milieu de la masse : yeux en amande lumineux (orbite sombre, blanc
+     * ombré sous la paupière, iris coloré selon l'humeur avec pupille et deux reflets, trait de
+     * cils), sourcils qui changent de forme avec chaque expression, joues qui rosissent, petite
+     * bouche qui change d'expression et bouge quand elle parle ; ^^ rieurs avec étincelles,
+     * > < d'erreur, larme qui perle quand elle est triste.
      */
     private fun drawEyes(canvas: Canvas, s: FluidSwarm) {
         val u = (s.radius * EyeLook.UNIT).toFloat()
         val alert = EyeLook.alert(s)
         // « Je te regarde » : le contour des yeux s'allume en vert néon et pulse doucement.
         val glow = s.lock * (0.35 + 0.2 * sin(s.time * 5.0))
-        val outline = Palette.mix(Palette.BACKGROUND, Palette.NEON_GREEN, glow)
+        val base = Palette.mix(Palette.mix(Palette.NEON_GREEN, Palette.ORANGE, s.warmth), Palette.ALERT, s.danger)
         val pupilColor = if (s.mood == BubbleMode.THINKING) Palette.VIOLET_DARK else Palette.METAL_DARK
         for (side in intArrayOf(-1, 1)) {
             val e = EyeLook.shape(s, side)
             canvas.save()
             canvas.translate((s.eyeCenterX + side * EyeLook.SPACING * u).toFloat(), (s.eyeCenterY + e.dy * u).toFloat())
             when {
-                e.style == EyeStyle.ERROR -> drawErrorEye(canvas, side, outline, u)
-                e.closed -> drawArcEye(canvas, 0.12f, 0.62f, outline, u)
-                e.style == EyeStyle.HAPPY -> drawArcEye(canvas, 0.45f, -1.25f, outline, u)
-                else -> drawOpenEye(canvas, e, outline, pupilColor, glow, u)
+                e.style == EyeStyle.ERROR -> drawErrorEye(canvas, side, u)
+                e.closed -> drawArcEye(canvas, side, 0.12f, 0.62f, u)
+                e.style == EyeStyle.HAPPY -> drawArcEye(canvas, side, 0.45f, -1.3f, u)
+                else -> drawOpenEye(canvas, e, side, irisColor(e.style, base), pupilColor, glow, s.time, u)
             }
-            if (e.brow) drawBrow(canvas, e, side, outline, u)
+            if (e.brow) drawBrow(canvas, e, side, if (alert) Palette.ALERT else Palette.LIME, u)
+            if (e.sparkle) drawSparkle(canvas, side, s.time, u)
             canvas.restore()
         }
-        // Petites joues orangées sous les yeux : air doux.
-        if (!alert) {
-            fillPaint.color = Palette.withAlpha(Palette.ORANGE, 0.42)
+        // Joues : rosissent de joie, s'éteignent en alerte.
+        val blush = EyeLook.blush(s)
+        if (blush > 0.01) {
             for (side in intArrayOf(-1, 1)) {
-                val x = (s.eyeCenterX + side * 1.35 * u).toFloat()
-                val y = (s.eyeCenterY + 1.75 * u).toFloat()
-                oval.set(x - 0.55f * u, y - 0.26f * u, x + 0.55f * u, y + 0.26f * u)
-                canvas.drawOval(oval, fillPaint)
+                val x = (s.eyeCenterX + side * 1.4 * u).toFloat()
+                val y = (s.eyeCenterY + 1.8 * u).toFloat()
+                softSpot(canvas, x, y, 0.75f * u, 0.4f * u, 0f, Palette.ORANGE, (blush * 1.3).coerceAtMost(1.0))
             }
         }
+        drawMouth(canvas, s, EyeLook.mouth(s), u)
+    }
+
+    /** Teinte de l'iris : celle de l'humeur (vert, orange, rouge), nuancée par l'expression. */
+    private fun irisColor(style: EyeStyle, base: Int) = when (style) {
+        EyeStyle.SAD -> Palette.mix(Palette.mix(base, Palette.LIME, 0.5), Palette.VIOLET_DEEP, 0.3)
+        EyeStyle.INTENT -> Palette.mix(base, Palette.NEON_GREEN, 0.6)
+        EyeStyle.FOCUS -> Palette.mix(base, Palette.ORANGE, 0.4)
+        EyeStyle.CURIOUS -> Palette.mix(base, Palette.LIME, 0.6)
+        EyeStyle.SIDE, EyeStyle.SMIRK -> Palette.mix(base, Palette.LIME, 0.35)
+        else -> base
     }
 
     /** Œil ouvert (coordonnées de [EyeShape] multipliées par l'unité [u], en px). */
-    private fun drawOpenEye(canvas: Canvas, e: EyeShape, outline: Int, pupilColor: Int, glow: Double, u: Float) {
+    private fun drawOpenEye(canvas: Canvas, e: EyeShape, side: Int, iris: Int, pupilColor: Int, glow: Double, time: Double, u: Float) {
         geom.white(e)
         if (geom.count == 0) {
-            drawArcEye(canvas, 0.12f, 0.62f, outline, u)
+            drawArcEye(canvas, side, 0.12f, 0.62f, u)
             return
         }
         polygon(eyePath, u)
+        // Orbite : creux sombre dans la gelée, qui donne du relief à l'œil.
+        softSpot(canvas, 0f, 0.1f * u, (e.rx + 0.45).toFloat() * u, (e.ry + 0.4).toFloat() * u, 0f, Palette.METAL_DARK, 0.6)
         if (glow > 0.05) {
             strokePaint.color = Palette.withAlpha(Palette.NEON_GREEN, glow * 0.5)
-            strokePaint.strokeWidth = 0.9f * u
+            strokePaint.strokeWidth = 0.8f * u
             canvas.drawPath(eyePath, strokePaint)
         }
-        strokePaint.color = outline
-        strokePaint.strokeWidth = 0.38f * u
+        strokePaint.color = Palette.BACKGROUND
+        strokePaint.strokeWidth = 0.22f * u
         canvas.drawPath(eyePath, strokePaint)
         fillPaint.color = Palette.TEXT
         canvas.drawPath(eyePath, fillPaint)
-        // Pupille (cachée en partie par les paupières) et ses reflets.
-        geom.pupil(e)
-        if (geom.count > 0) {
-            polygon(workPath, u)
-            fillPaint.color = pupilColor
-            canvas.drawPath(workPath, fillPaint)
-            highlight(canvas, e, e.pupilX - 0.3 * e.pupilR, e.pupilY - 0.32 * e.pupilR, 0.26 * e.pupilR, 0.95, u)
-            highlight(canvas, e, e.pupilX + 0.34 * e.pupilR, e.pupilY + 0.3 * e.pupilR, 0.12 * e.pupilR, 0.7, u)
+
+        // Intérieur de l'œil, découpé par les paupières.
+        canvas.save()
+        canvas.clipPath(eyePath)
+        val px = (e.pupilX * u).toFloat()
+        val py = (e.pupilY * u).toFloat()
+        val r = (e.pupilR * u).toFloat()
+        // Iris : bord foncé, cœur coloré, lueur citron en bas (lumière qui traverse la gelée).
+        fillPaint.color = Palette.mix(iris, Palette.METAL_DARK, 0.5)
+        canvas.drawCircle(px, py, r, fillPaint)
+        softSpot(canvas, px, py + 0.12f * r, r * 0.9f, r * 0.9f, 0f, iris, 1.0)
+        softSpot(canvas, px, py + 0.5f * r, r * 0.62f, r * 0.4f, 0f, Palette.mix(iris, Palette.LIME, 0.6), 0.85)
+        fillPaint.color = pupilColor
+        canvas.drawCircle(px, py + 0.04f * r, r * e.pupilSize.toFloat(), fillPaint)
+        // Reflets : un grand en haut à gauche, un petit en bas à droite.
+        fillPaint.color = Palette.withAlpha(Palette.TEXT, 0.95)
+        canvas.drawCircle(px - 0.36f * r, py - 0.36f * r, 0.25f * r, fillPaint)
+        fillPaint.color = Palette.withAlpha(Palette.TEXT, 0.75)
+        canvas.drawCircle(px + 0.34f * r, py + 0.32f * r, 0.11f * r, fillPaint)
+        // Ombre de la paupière haute sur le blanc.
+        val lidY = (e.upperY + 0.25).toFloat() * u
+        softSpot(canvas, 0f, lidY, (e.rx * 1.3).toFloat() * u, 0.55f * u, 0f, Palette.VIOLET_DARK, 0.5)
+        // Œil mouillé : reflet d'eau sur la paupière basse.
+        if (e.tear) softSpot(canvas, 0f, (e.lowerY - 0.18).toFloat() * u, (e.rx * 0.9).toFloat() * u, 0.2f * u, 0f, Palette.TEXT, 0.45)
+        canvas.restore()
+
+        drawLash(canvas, e, side, u)
+        lidLine(canvas, e, e.lowerY, e.lowerSlope, e.neonLid, e.lowerY < e.ry - 0.03, u)
+        if (e.tear) drawTear(canvas, e, side, time, u)
+    }
+
+    /**
+     * Trait de cils : le haut du contour visible (paupière ou arc de l'œil), épais et sombre, avec
+     * une petite pointe vers l'extérieur ; liseré vert néon par-dessus quand la paupière est plissée.
+     */
+    private fun drawLash(canvas: Canvas, e: EyeShape, side: Int, u: Float) {
+        val n = geom.count
+        if (n < 3) return
+        var minY = Double.MAX_VALUE
+        var maxY = -Double.MAX_VALUE
+        for (i in 0 until n) {
+            minY = min(minY, geom.ys[i])
+            maxY = max(maxY, geom.ys[i])
         }
-        // Bord des paupières : liseré vert néon (plissé, concentré, taquin) ou trait sombre.
-        lidLine(canvas, e, e.upperY, e.upperSlope, e.neonLid, outline, e.upperY > -e.ry + 0.03, u)
-        lidLine(canvas, e, e.lowerY, e.lowerSlope, e.neonLid, outline, e.lowerY < e.ry - 0.03, u)
+        val mid = (minY + maxY) / 2
+        // Début de la partie haute (point haut dont le précédent est bas), puis on la suit.
+        var start = -1
+        for (i in 0 until n) {
+            val prev = if (i == 0) n - 1 else i - 1
+            if (geom.ys[i] < mid && geom.ys[prev] >= mid) {
+                start = i
+                break
+            }
+        }
+        if (start < 0) return
+        workPath.rewind()
+        var k = start
+        var count = 0
+        var endX = 0.0
+        var endY = 0.0
+        var firstX = 0.0
+        var firstY = 0.0
+        while (count < n && geom.ys[k] < mid) {
+            val x = geom.xs[k] * u
+            val y = geom.ys[k] * u
+            if (count == 0) {
+                workPath.moveTo(x.toFloat(), y.toFloat())
+                firstX = geom.xs[k]
+                firstY = geom.ys[k]
+            } else {
+                workPath.lineTo(x.toFloat(), y.toFloat())
+            }
+            endX = geom.xs[k]
+            endY = geom.ys[k]
+            k = (k + 1) % n
+            count++
+        }
+        // Pointe de cils côté extérieur de l'œil.
+        val outerIsEnd = (endX - firstX) * side > 0
+        val ox = if (outerIsEnd) endX else firstX
+        val oy = if (outerIsEnd) endY else firstY
+        strokePaint.color = Palette.BACKGROUND
+        strokePaint.strokeWidth = 0.34f * u
+        canvas.drawPath(workPath, strokePaint)
+        strokePaint.strokeWidth = 0.22f * u
+        canvas.drawLine((ox * u).toFloat(), (oy * u).toFloat(), ((ox + side * 0.32) * u).toFloat(), ((oy - 0.28) * u).toFloat(), strokePaint)
+        if (e.neonLid) {
+            strokePaint.color = Palette.NEON_GREEN
+            strokePaint.strokeWidth = 0.14f * u
+            canvas.drawPath(workPath, strokePaint)
+        }
     }
 
-    private fun highlight(canvas: Canvas, e: EyeShape, x: Double, y: Double, r: Double, alpha: Double, u: Float) {
-        geom.disc(e, x, y, r)
-        if (geom.count == 0) return
-        polygon(workPath, u)
-        fillPaint.color = Palette.withAlpha(Palette.TEXT, alpha)
-        canvas.drawPath(workPath, fillPaint)
-    }
-
-    /** Trait de paupière entre ses deux points de rencontre avec le contour de l'œil. */
-    private fun lidLine(canvas: Canvas, e: EyeShape, y0: Double, slope: Double, neon: Boolean, outline: Int, visible: Boolean, u: Float) {
+    /** Trait de paupière basse entre ses deux points de rencontre avec le contour de l'œil. */
+    private fun lidLine(canvas: Canvas, e: EyeShape, y0: Double, slope: Double, neon: Boolean, visible: Boolean, u: Float) {
         if (!visible) return
         // (x/rx)² + ((y0 + slope·x)/ry)² = 1
         val a = 1 / (e.rx * e.rx) + slope * slope / (e.ry * e.ry)
@@ -486,56 +572,214 @@ class LiquidRenderer {
         val ay = ((y0 + slope * x1) * u).toFloat()
         val bx = (x2 * u).toFloat()
         val by = ((y0 + slope * x2) * u).toFloat()
-        strokePaint.color = outline
-        strokePaint.strokeWidth = 0.34f * u
+        strokePaint.color = Palette.BACKGROUND
+        strokePaint.strokeWidth = 0.24f * u
         canvas.drawLine(ax, ay, bx, by, strokePaint)
         if (neon) {
             strokePaint.color = Palette.NEON_GREEN
-            strokePaint.strokeWidth = 0.2f * u
+            strokePaint.strokeWidth = 0.13f * u
             canvas.drawLine(ax, ay, bx, by, strokePaint)
         }
     }
 
-    /** Œil en arc : fermé (léger creux vers le bas) ou rieur ^ (bosse vers le haut). */
-    private fun drawArcEye(canvas: Canvas, endY: Float, controlY: Float, outline: Int, u: Float) {
+    /** Larme qui perle au coin extérieur, glisse un peu puis s'efface (cycle de 3,2 s). */
+    private fun drawTear(canvas: Canvas, e: EyeShape, side: Int, time: Double, u: Float) {
+        val p = (time % 3.2) / 3.2
+        val grow = (p / 0.5).coerceIn(0.0, 1.0)
+        val slide = ((p - 0.5) / 0.5).coerceIn(0.0, 1.0)
+        val alpha = 0.9 * (1 - slide)
+        if (alpha < 0.02) return
+        val x = (side * e.rx * 0.72 * u).toFloat()
+        val y = ((e.lowerY + 0.15 + slide * 1.1) * u).toFloat()
+        val r = (0.2 * grow + 0.02).toFloat() * u
         workPath.rewind()
-        workPath.moveTo(-0.95f * u, endY * u)
-        workPath.quadTo(0f, controlY * u, 0.95f * u, endY * u)
-        strokePaint.color = outline
-        strokePaint.strokeWidth = 0.62f * u
-        canvas.drawPath(workPath, strokePaint)
-        strokePaint.color = Palette.TEXT
-        strokePaint.strokeWidth = 0.34f * u
+        workPath.moveTo(x, y - r * 2.2f)
+        workPath.quadTo(x + r * 1.1f, y - r * 0.4f, x, y + r)
+        workPath.quadTo(x - r * 1.1f, y - r * 0.4f, x, y - r * 2.2f)
+        workPath.close()
+        fillPaint.color = Palette.withAlpha(Palette.TEXT, alpha * 0.85)
+        canvas.drawPath(workPath, fillPaint)
+        strokePaint.color = Palette.withAlpha(Palette.LIME, alpha * 0.6)
+        strokePaint.strokeWidth = 0.07f * u
         canvas.drawPath(workPath, strokePaint)
     }
 
-    /** Yeux > < d'erreur, en rouge d'alerte. */
-    private fun drawErrorEye(canvas: Canvas, side: Int, outline: Int, u: Float) {
+    /** Œil en arc : fermé (léger creux vers le bas, pointe de cils) ou rieur ^ (bosse vers le haut). */
+    private fun drawArcEye(canvas: Canvas, side: Int, endY: Float, controlY: Float, u: Float) {
+        workPath.rewind()
+        workPath.moveTo(-0.95f * u, endY * u)
+        workPath.quadTo(0f, controlY * u, 0.95f * u, endY * u)
+        strokePaint.color = Palette.BACKGROUND
+        strokePaint.strokeWidth = 0.6f * u
+        canvas.drawPath(workPath, strokePaint)
+        strokePaint.color = Palette.TEXT
+        strokePaint.strokeWidth = 0.32f * u
+        canvas.drawPath(workPath, strokePaint)
+        if (controlY > 0) {
+            // Yeux fermés : petite pointe de cils côté extérieur.
+            strokePaint.color = Palette.BACKGROUND
+            strokePaint.strokeWidth = 0.2f * u
+            canvas.drawLine(side * 0.95f * u, endY * u, side * 1.25f * u, (endY - 0.22f) * u, strokePaint)
+        }
+    }
+
+    /** Yeux > < d'erreur, en rouge d'alerte, avec une lueur. */
+    private fun drawErrorEye(canvas: Canvas, side: Int, u: Float) {
         val k = -side * u
         workPath.rewind()
         workPath.moveTo(-0.75f * k, -0.8f * u)
         workPath.lineTo(0.75f * k, 0f)
         workPath.lineTo(-0.75f * k, 0.8f * u)
-        strokePaint.color = outline
-        strokePaint.strokeWidth = 0.62f * u
+        strokePaint.color = Palette.withAlpha(Palette.ALERT, 0.25)
+        strokePaint.strokeWidth = 0.9f * u
+        canvas.drawPath(workPath, strokePaint)
+        strokePaint.color = Palette.BACKGROUND
+        strokePaint.strokeWidth = 0.58f * u
         canvas.drawPath(workPath, strokePaint)
         strokePaint.color = Palette.ALERT
-        strokePaint.strokeWidth = 0.36f * u
+        strokePaint.strokeWidth = 0.34f * u
         canvas.drawPath(workPath, strokePaint)
     }
 
-    /** Sourcil tombant (perplexe) : bout intérieur relevé, bout extérieur plus bas. */
-    private fun drawBrow(canvas: Canvas, e: EyeShape, side: Int, outline: Int, u: Float) {
-        val xi = (-side * 0.7 * u).toFloat()
-        val yi = ((-e.ry - 0.62) * u).toFloat()
-        val xo = (side * 0.75 * u).toFloat()
-        val yo = ((-e.ry - 0.18) * u).toFloat()
-        strokePaint.color = outline
-        strokePaint.strokeWidth = 0.5f * u
-        canvas.drawLine(xi, yi, xo, yo, strokePaint)
-        strokePaint.color = Palette.NEON_GREEN
-        strokePaint.strokeWidth = 0.26f * u
-        canvas.drawLine(xi, yi, xo, yo, strokePaint)
+    /** Sourcil : arc du bout intérieur (côté nez) au bout extérieur, forme propre à chaque expression. */
+    private fun drawBrow(canvas: Canvas, e: EyeShape, side: Int, color: Int, u: Float) {
+        val top = -e.ry
+        val xi = (-side * 0.7 * e.rx * u).toFloat()
+        val yi = ((top - e.browInner) * u).toFloat()
+        val xo = (side * 0.9 * e.rx * u).toFloat()
+        val yo = ((top - e.browOuter) * u).toFloat()
+        val cx = (xi + xo) / 2
+        val cy = (yi + yo) / 2 - (e.browArch * u).toFloat()
+        workPath.rewind()
+        workPath.moveTo(xi, yi)
+        workPath.quadTo(cx, cy, xo, yo)
+        strokePaint.color = Palette.withAlpha(Palette.BACKGROUND, 0.8 * e.browAlpha)
+        strokePaint.strokeWidth = 0.42f * u
+        canvas.drawPath(workPath, strokePaint)
+        strokePaint.color = Palette.withAlpha(color, e.browAlpha)
+        strokePaint.strokeWidth = 0.24f * u
+        canvas.drawPath(workPath, strokePaint)
+    }
+
+    /** Étincelles de joie : petites étoiles à quatre branches qui scintillent au-dessus des yeux. */
+    private fun drawSparkle(canvas: Canvas, side: Int, time: Double, u: Float) {
+        for (k in 0..1) {
+            val tw = (0.5 + 0.5 * sin(time * 6 + side * 1.7 + k * 2.4)).toFloat()
+            if (tw < 0.15f) continue
+            val x = (side * (1.25 + 0.45 * k)) .toFloat() * u
+            val y = (-1.35 + 0.65 * k).toFloat() * u
+            val r = (0.32f - 0.12f * k) * u * tw
+            workPath.rewind()
+            workPath.moveTo(x, y - r)
+            workPath.quadTo(x, y, x + r, y)
+            workPath.quadTo(x, y, x, y + r)
+            workPath.quadTo(x, y, x - r, y)
+            workPath.quadTo(x, y, x, y - r)
+            workPath.close()
+            fillPaint.color = Palette.withAlpha(if (k == 0) Palette.LIME else Palette.TEXT, 0.9 * tw)
+            canvas.drawPath(workPath, fillPaint)
+        }
+    }
+
+    /**
+     * Bouche : sourire, grand sourire ouvert (langue orange), « o », trait, moue triste, moue en
+     * coin, vague, zigzag ; ouverte, elle est sombre avec un contour.
+     */
+    private fun drawMouth(canvas: Canvas, s: FluidSwarm, m: MouthShape, u: Float) {
+        val cx = (s.eyeCenterX + m.offsetX * u).toFloat()
+        val cy = (s.eyeCenterY + EyeLook.MOUTH_Y * u).toFloat()
+        val w = (m.width * u).toFloat()
+        val h = w / 2
+        val open = m.open.toFloat()
+        canvas.save()
+        canvas.translate(cx, cy)
+        workPath.rewind()
+        var filled = false
+        when (m.kind) {
+            MouthKind.SMILE, MouthKind.GRIN -> if (open < 0.08f) {
+                workPath.moveTo(-h, 0f)
+                workPath.quadTo(0f, 0.45f * w, h, 0f)
+            } else {
+                workPath.moveTo(-h, 0f)
+                workPath.quadTo(0f, 0.12f * w, h, 0f)
+                workPath.quadTo(0f, (0.45f + 0.7f * open) * w, -h, 0f)
+                workPath.close()
+                filled = true
+            }
+            MouthKind.OPEN_O -> {
+                oval.set(-h, -h * (0.55f + 0.6f * open) * 0.5f, h, h * (0.55f + 0.6f * open) * 0.5f)
+                workPath.addOval(oval, Path.Direction.CW)
+                filled = true
+            }
+            MouthKind.FLAT -> if (open < 0.08f) {
+                workPath.moveTo(-h, 0f)
+                workPath.quadTo(0f, 0.06f * w, h, 0f)
+            } else {
+                oval.set(-h * 0.8f, -open * 0.18f * w, h * 0.8f, open * 0.18f * w)
+                workPath.addOval(oval, Path.Direction.CW)
+                filled = true
+            }
+            MouthKind.FROWN -> {
+                val wob = (sin(s.time * 7) * 0.03 * w).toFloat()
+                if (open < 0.08f) {
+                    workPath.moveTo(-h, 0.16f * w)
+                    workPath.quadTo(0f, -0.3f * w + wob, h, 0.16f * w + wob)
+                } else {
+                    workPath.moveTo(-h, 0.16f * w)
+                    workPath.quadTo(0f, -0.3f * w + wob, h, 0.16f * w + wob)
+                    workPath.quadTo(0f, (-0.3f + 0.6f * open) * w, -h, 0.16f * w)
+                    workPath.close()
+                    filled = true
+                }
+            }
+            MouthKind.SMIRK -> {
+                val lift = m.lift.toFloat()
+                // Coin relevé du côté du regard en biais, l'autre presque à plat.
+                val yl = if (lift < 0) -0.2f * w else 0.04f * w
+                val yr = if (lift > 0) -0.2f * w else 0.04f * w
+                workPath.moveTo(-h, yl)
+                workPath.quadTo(0f, 0.2f * w, h, yr)
+                if (open >= 0.08f) {
+                    workPath.quadTo(0f, (0.2f + 0.5f * open) * w, -h, yl)
+                    workPath.close()
+                    filled = true
+                }
+            }
+            MouthKind.WAVY -> for (i in 0..12) {
+                val x = -h + w * i / 12f
+                val y = (sin(i / 12.0 * 4 * PI + s.time * 3) * 0.07 * w).toFloat()
+                if (i == 0) workPath.moveTo(x, y) else workPath.lineTo(x, y)
+            }
+            MouthKind.ZIGZAG -> for (i in 0..6) {
+                val x = -h + w * i / 6f
+                val y = if (i % 2 == 0) 0.08f * w else -0.08f * w
+                if (i == 0) workPath.moveTo(x, y) else workPath.lineTo(x, y)
+            }
+        }
+        if (filled) {
+            fillPaint.color = Palette.METAL_DARK
+            canvas.drawPath(workPath, fillPaint)
+            if (open > 0.35f) {
+                // Langue orange au fond de la bouche ouverte (sans déborder de la bouche).
+                val ty = when (m.kind) {
+                    MouthKind.OPEN_O -> h * (0.55f + 0.6f * open) * 0.28f
+                    MouthKind.FROWN -> (-0.3f + 0.6f * open) * w * 0.3f
+                    else -> (0.2f + 0.28f * open) * w
+                }
+                canvas.save()
+                canvas.clipPath(workPath)
+                softSpot(canvas, 0f, ty, w * 0.24f, w * 0.12f, 0f, Palette.ORANGE, 0.85)
+                canvas.restore()
+            }
+            strokePaint.color = Palette.BACKGROUND
+            strokePaint.strokeWidth = 0.18f * u
+            canvas.drawPath(workPath, strokePaint)
+        } else {
+            strokePaint.color = if (m.kind == MouthKind.ZIGZAG) Palette.ALERT else Palette.BACKGROUND
+            strokePaint.strokeWidth = 0.28f * u
+            canvas.drawPath(workPath, strokePaint)
+        }
+        canvas.restore()
     }
 
     private fun polygon(path: Path, u: Float) {

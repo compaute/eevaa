@@ -240,14 +240,22 @@ change entièrement et quelques gestes liquides s'ajoutent.
   leur vitesse (gelée violette liserée de néon, ou gouttes de lumière), voilées tant qu'elles sont
   dans la masse ; ondes concentriques (`Ripple`) avec les couronnes de gouttelettes (écoute,
   enthousiasme, flash) ; orbite de gouttelettes ; germe lumineux au lancement.
-- **Yeux vectoriels** (`fluid/EyeShape` : `EyeStyle`, `EyeLook`, `EyeGeometry`, purs, testés) : blanc
-  elliptique découpé par deux paupières (Sutherland–Hodgman, sans masque de découpe), grande pupille
-  qui suit le regard sans jamais sortir du blanc, deux reflets. Fermeture continue (clignements doux
-  ou décalés, clin d'œil en sortie de bord) ; « je te regarde » (grands yeux, contour qui s'allume en
-  vert néon et pulse) ; taquine (œil opposé au biais plissé, paupière basse relevée, l'autre en biais,
-  liseré néon : plissement asymétrique) ; perplexe / un peu triste (sourcils tombants, coin extérieur
-  de la paupière plus bas, petites pupilles basses) ; concentrée (paupière néon à mi-hauteur) ;
-  réflexion (pupilles levées) ; yeux rieurs ^^ ; > < d'erreur ; joues orangées.
+- **Visage expressif** (`fluid/EyeShape` : `EyeStyle`, `EyeLook`, `MouthShape`, `EyeGeometry`, purs, testés) :
+  yeux en amande dans une orbite sombre, blanc ombré sous la paupière, iris lumineux teinté selon
+  l'humeur (vert, orange à l'écoute / en chauffe, rouge en alerte, ambré concentrée, terne triste)
+  avec pupille et deux reflets, trait de cils avec pointe ; paupières continues (clignements, clin
+  d'œil). Sourcils citron qui changent de forme, joues qui rosissent, petite bouche qui change avec
+  l'expression et s'ouvre / se ferme quand elle parle. Chaque état a son visage (test
+  `expressionsBienDistinctes`) :
+  repos (yeux doux, petit sourire) ; écoute (grands yeux ronds, sourcils levés, bouche « o » qui
+  s'ouvre avec la voix) ; « je te regarde » (paupière posée à plat, gros iris, pupille serrée,
+  sourcils bas, contour néon qui pulse, bouche droite) ; curieuse (un œil grand ouvert sous un
+  sourcil très levé, l'autre plissé, petit « o » de côté) ; réflexion (pupilles levées, un sourcil
+  haut, bouche en vague) ; joyeuse (^^ avec étincelles, grand sourire ouvert, joues roses) ;
+  concentrée (yeux plissés au liseré néon, sourcils froncés, bouche en trait) ; perplexe / triste
+  (grands iris mouillés, paupières tombantes, sourcils inquiets, larme qui perle, moue) ; taquine
+  (un œil plissé, l'autre en biais sous un sourcil levé, moue en coin) ; erreur (> < rouges,
+  sourcils froncés, zigzag). La parole neutre garde les yeux ouverts (^^ réservé à la joie).
 - **Postures** : statique dans un coin (respiration contenue, plus de frémissements) ; « écrase-toi
   en haut » : nappe collée au haut de l'écran dont le bas pend en festons visqueux qui ondulent,
   crête vert néon nette, reflet vert néon parallèle au bord libre et éclat qui balaie la nappe, yeux

@@ -196,6 +196,63 @@ class RenduLiquideTest {
         assertEquals(50.0, y, 1e-9)
     }
 
+    /** Visage d'un état : styles des deux yeux, forme de bouche, bouche ouverte ou non, sourcils. */
+    private fun face(v: fr.doubledammit.bulle.core.Visuals): List<Any> {
+        val s = fr.doubledammit.bulle.fluid.FluidSwarm(30.0, intro = false, rng = Random(9))
+        repeat(60) { s.update(1.0 / 60, fr.doubledammit.bulle.core.Visuals(fr.doubledammit.bulle.core.BubbleMode.IDLE)) }
+        repeat(90) { s.update(1.0 / 60, v) }
+        val l = EyeLook.shape(s, -1)
+        val r = EyeLook.shape(s, 1)
+        val m = EyeLook.mouth(s)
+        return listOf(EyeLook.styleOf(s, -1), EyeLook.styleOf(s, 1), m.kind, m.open > 0.1, Math.round(l.browInner * 4), Math.round(r.browOuter * 4))
+    }
+
+    @Test
+    fun expressionsBienDistinctes() {
+        val mode = fr.doubledammit.bulle.core.BubbleMode.SPEAKING
+        fun v(e: fr.doubledammit.bulle.core.Expression, m: fr.doubledammit.bulle.core.BubbleMode = mode, heat: Double = 0.0) =
+            fr.doubledammit.bulle.core.Visuals(m, heat = heat, expression = e)
+        val states = mapOf(
+            "repos" to v(fr.doubledammit.bulle.core.Expression.NEUTRAL, fr.doubledammit.bulle.core.BubbleMode.IDLE),
+            "écoute" to v(fr.doubledammit.bulle.core.Expression.NEUTRAL, fr.doubledammit.bulle.core.BubbleMode.LISTENING),
+            "réflexion" to v(fr.doubledammit.bulle.core.Expression.NEUTRAL, fr.doubledammit.bulle.core.BubbleMode.THINKING),
+            "parle" to v(fr.doubledammit.bulle.core.Expression.NEUTRAL),
+            "joyeuse" to v(fr.doubledammit.bulle.core.Expression.HAPPY),
+            "perplexe" to v(fr.doubledammit.bulle.core.Expression.UNSURE),
+            "concentrée" to v(fr.doubledammit.bulle.core.Expression.FOCUSED),
+            "taquine" to v(fr.doubledammit.bulle.core.Expression.TEASING),
+            "je te regarde" to v(fr.doubledammit.bulle.core.Expression.INTENT),
+            "curieuse" to v(fr.doubledammit.bulle.core.Expression.CURIOUS, fr.doubledammit.bulle.core.BubbleMode.IDLE),
+            "erreur" to v(fr.doubledammit.bulle.core.Expression.ALERT, heat = 1.0),
+        )
+        val faces = states.mapValues { face(it.value) }
+        // Deux états ne donnent jamais le même visage (yeux, bouche, sourcils).
+        val seen = HashMap<List<Any>, String>()
+        for ((name, f) in faces) {
+            val other = seen.put(f, name)
+            assertTrue("$name ressemble à $other : $f", other == null)
+        }
+        // Et chaque expression marquée a sa propre bouche.
+        val mouths = listOf("écoute", "réflexion", "joyeuse", "perplexe", "taquine", "erreur").map { faces.getValue(it)[2] }
+        assertEquals(mouths.size, mouths.toSet().size)
+    }
+
+    @Test
+    fun boucheQuiBougeQuandElleParle() {
+        val s = fr.doubledammit.bulle.fluid.FluidSwarm(30.0, intro = false, rng = Random(4))
+        var lo = 1.0
+        var hi = 0.0
+        repeat(120) {
+            s.update(1.0 / 60, fr.doubledammit.bulle.core.Visuals(fr.doubledammit.bulle.core.BubbleMode.SPEAKING))
+            val m = EyeLook.mouth(s)
+            lo = minOf(lo, m.open)
+            hi = maxOf(hi, m.open)
+        }
+        assertTrue("la bouche s'ouvre et se ferme en parlant", hi - lo > 0.4)
+        repeat(60) { s.update(1.0 / 60, fr.doubledammit.bulle.core.Visuals(fr.doubledammit.bulle.core.BubbleMode.IDLE)) }
+        assertEquals("bouche fermée au repos", 0.0, EyeLook.mouth(s).open, 1e-9)
+    }
+
     @Test
     fun melangeDeCouleursDeLaPalette() {
         assertEquals(Palette.NEON_GREEN, Palette.mix(Palette.NEON_GREEN, Palette.ORANGE, 0.0))

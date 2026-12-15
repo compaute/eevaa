@@ -89,8 +89,8 @@ class RegardExpressifTest {
         assertTrue("mise au point à l'entrée (paupières resserrées)", minOpen < 0.75)
         assertTrue("regard vers toi", abs(s.lookX) < 0.4 && abs(s.lookY) < 0.4)
         assertTrue("micro-ajustements, pas figé", looks.size >= 3)
-        assertEquals(EyeStyle.WIDE, EyeLook.forState(BubbleMode.SPEAKING, Expression.INTENT, 1.0, alert = false))
-        assertTrue("grands yeux quand le regard est verrouillé", listOf(-1, 1).any { EyeLook.styleOf(s, it) == EyeStyle.WIDE })
+        assertEquals(EyeStyle.INTENT, EyeLook.forState(BubbleMode.SPEAKING, Expression.INTENT, 1.0, alert = false))
+        assertTrue("regard fixe quand il est verrouillé", listOf(-1, 1).any { EyeLook.styleOf(s, it) == EyeStyle.INTENT })
         // Sortie douce.
         run(s, Visuals(BubbleMode.IDLE), 0.2)
         assertTrue("sortie progressive", s.lock in 0.2..0.8)

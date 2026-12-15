@@ -30,7 +30,9 @@ class WakeAndEyesTest {
     @Test
     fun expressionsDesYeux() {
         assertEquals(EyeStyle.WIDE, EyeLook.forState(BubbleMode.LISTENING, Expression.NEUTRAL, 1.0, alert = false))
-        assertEquals(EyeStyle.HAPPY, EyeLook.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = false))
+        // Parole neutre : yeux doux ouverts (la bouche parle) ; ^^ réservé à la joie.
+        assertEquals(EyeStyle.SOFT, EyeLook.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = false))
+        assertEquals(EyeStyle.HAPPY, EyeLook.forState(BubbleMode.SPEAKING, Expression.HAPPY, 1.0, alert = false))
         assertEquals(EyeStyle.ERROR, EyeLook.forState(BubbleMode.SPEAKING, Expression.NEUTRAL, 1.0, alert = true))
         assertEquals(EyeStyle.CLOSED, EyeLook.forState(BubbleMode.IDLE, Expression.NEUTRAL, 0.1, alert = false))
         assertEquals(EyeStyle.SOFT, EyeLook.forState(BubbleMode.WANDERING, Expression.NEUTRAL, 1.0, alert = false))
@@ -44,14 +46,16 @@ class WakeAndEyesTest {
         assertTrue(right.pupilX > center.pupilX + 0.2)
         assertTrue(up.pupilY < center.pupilY - 0.2)
         // Même au bout du regard, la pupille ne sort jamais du blanc de l'œil.
-        for (style in listOf(EyeStyle.SOFT, EyeStyle.WIDE, EyeStyle.THINK, EyeStyle.FOCUS, EyeStyle.SAD, EyeStyle.SIDE, EyeStyle.SMIRK)) {
+        for (style in listOf(EyeStyle.SOFT, EyeStyle.WIDE, EyeStyle.INTENT, EyeStyle.CURIOUS, EyeStyle.THINK, EyeStyle.FOCUS, EyeStyle.SAD, EyeStyle.SIDE, EyeStyle.SMIRK)) {
             for (lx in listOf(-1.0, 1.0)) for (ly in listOf(-1.0, 1.0)) {
-                val e = EyeLook.build(style, 0.0, lx, ly, if (lx > 0) 1 else -1, side = 1)
+                for (side in listOf(-1, 1)) {
+                val e = EyeLook.build(style, 0.0, lx, ly, if (lx > 0) 1 else -1, side)
                 for (k in 0 until 36) {
                     val a = k * 2 * PI / 36
                     val x = e.pupilX + cos(a) * e.pupilR
                     val y = e.pupilY + sin(a) * e.pupilR
                     assertTrue("$style ($lx, $ly)", (x / e.rx) * (x / e.rx) + (y / e.ry) * (y / e.ry) <= 1.0 + 1e-9)
+                }
                 }
             }
         }
